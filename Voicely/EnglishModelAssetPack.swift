@@ -61,8 +61,36 @@ enum EnglishModelAssetPack {
             log.error("event=localDirectoryIncomplete path=\(directory.path, privacy: .public) items=\(present.sorted().joined(separator: ","), privacy: .public)")
             return nil
         }
-        resolvedDirectory.withLock { $0 = directory }
-        return directory
+        let loaded = mirrored(directory) ?? directory
+        resolvedDirectory.withLock { $0 = loaded }
+        return loaded
+        #else
+        return nil
+        #endif
+    }
+
+    /// The app's own copy of the staged folder (`EnglishModelMirror`), nil
+    /// when it could not be made: the staged folder still works, only its
+    /// Neural Engine compile does not outlive the process.
+    nonisolated private static func mirrored(_ staged: URL) -> URL? {
+        #if canImport(BackgroundAssets) && !targetEnvironment(macCatalyst)
+        guard let root = EnglishModelMirror.defaultRoot else { return nil }
+        let freeBefore = EnglishModelMirror.freeMegabytes()
+        let started = ProcessInfo.processInfo.systemUptime
+        do {
+            let result = try EnglishModelMirror.mirror(staged, into: root, isComplete: { ParakeetEnglishEngine.isComplete($0) })
+            if result.copied {
+                // A clone leaves the free space as it was; a plain copy takes 632 MB.
+                let freeAfter = EnglishModelMirror.freeMegabytes()
+                log.notice("event=mirrorCopied seconds=\(ProcessInfo.processInfo.systemUptime - started) freeBeforeMB=\(freeBefore ?? -1) freeAfterMB=\(freeAfter ?? -1) path=\(result.directory.path, privacy: .public)")
+            } else {
+                log.notice("event=mirrorReused seconds=\(ProcessInfo.processInfo.systemUptime - started) path=\(result.directory.path, privacy: .public)")
+            }
+            return result.directory
+        } catch {
+            log.error("event=mirrorFailed seconds=\(ProcessInfo.processInfo.systemUptime - started) error=\(String(describing: error), privacy: .public)")
+            return nil
+        }
         #else
         return nil
         #endif

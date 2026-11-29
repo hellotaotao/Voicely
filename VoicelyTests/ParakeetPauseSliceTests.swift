@@ -74,16 +74,19 @@ struct ParakeetPauseSliceTests {
     }
 
     @Test func parakeetPassMovesWithTheClockOnceItsReportsStop() {
+        let share = ParakeetPassProgress.reportedShare
+        let plan = TranscriptionProgressPlan(parakeetTranscribes: true)
         var pass = ParakeetPassProgress(stretchSeconds: 1000)
         #expect(pass.fraction(at: 0) == 0)
         pass.report(0.5, at: 1)
-        #expect(abs(pass.fraction(at: 5) - 0.175) < 0.0001)
-        // The last report comes a chunk before the end: the clock takes over,
-        // for twice the 2 s the reports took, and never reaches the end.
+        #expect(abs(pass.fraction(at: 5) - share * 0.5) < 0.0001)
+        // The last report comes a chunk before the end: the bar shows 75%,
+        // and the clock takes it toward 99% for as long as the 2 s the
+        // reports took, never reaching the end.
         pass.report(0.99, at: 3)
-        #expect(abs(pass.fraction(at: 3) - 0.35) < 0.0001)
-        #expect(abs(pass.fraction(at: 5) - 0.65) < 0.0001)
-        #expect(pass.fraction(at: 100) == ParakeetPassProgress.clockCeiling)
+        #expect(abs(Double(plan.transcription(pass.fraction(at: 3))) - 0.75) < 0.0001)
+        #expect(abs(pass.fraction(at: 4) - (share + ParakeetPassProgress.clockCeiling) / 2) < 0.0001)
+        #expect(abs(Double(plan.transcription(pass.fraction(at: 100))) - 0.99) < 0.0001)
         pass.report(0.2, at: 4)
         #expect(pass.reported == 0.99)
     }

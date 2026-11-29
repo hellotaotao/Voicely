@@ -1486,6 +1486,7 @@ struct RecordingControls: View {
     @ObservedObject var audioService: AudioRecordingService
     @ObservedObject var transcriptionService: TranscriptionService
     @ObservedObject private var englishModel = EnglishModelDownload.shared
+    @ObservedObject private var warmUpStatus = ModelWarmUpStatus.shared
     let startRecordingQuickActionID: UUID
     let togglePauseQuickActionID: UUID
     let recordingInterruptionID: UUID
@@ -1522,20 +1523,24 @@ struct RecordingControls: View {
         transcriptionService.modelManager
     }
 
+    /// Green when a transcription started now waits for no model to load or
+    /// compile: after an app or system update the warm-up compiles each model
+    /// once, and the dot stays orange until the ones this choice needs are done.
     private var statusTint: Color {
         if audioService.microphonePermission == .denied { return .orange }
+        let ready: Color = warmUpStatus.pending.contains(.speakers) ? .orange : .green
         // English goes to Parakeet, which loads when a recording needs it;
         // until it is on the device, Qwen3-ASR takes its work.
         if nextRecordingLanguageName != nil && englishModel.isReady {
-            return .green
+            return warmUpStatus.pending.contains(.parakeet) ? .orange : ready
         }
         guard let modelManager else { return .secondary }
         switch modelManager.modelState {
-        case .loaded: return .green
+        case .loaded: return ready
         case .loading, .prewarming: return .orange
         case .unloaded:
             // A model that loads when needed is ready all the same.
-            return transcriptionService.loadsQwenOnDemand && modelManager.errorMessage == nil ? .green : .secondary
+            return transcriptionService.loadsQwenOnDemand && modelManager.errorMessage == nil ? ready : .secondary
         }
     }
 

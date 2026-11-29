@@ -5,13 +5,15 @@ import UIKit
 /// The first load of a CoreML model after the app or the system changes
 /// compiles it for the Neural Engine: Qwen3-ASR about 20 s and Parakeet
 /// 14 s in the foreground on an iPhone 17 Pro, Parakeet about 100 s while
-/// locked. Each model is loaded once while the app is open and idle, from
+/// locked. The speaker model too: the first speaker pass after an update
+/// took 30 s instead of 3 s, compiling next to Parakeet. Each model is loaded once while the app is open and idle, from
 /// the first launch's onboarding on, so that compile never falls to a
 /// transcription on the lock screen. Any successful load counts, such as
 /// Qwen3-ASR's at launch.
 enum ModelWarmUp {
     enum Model: String, CaseIterable {
         case qwen3
+        case speakers
         case parakeet
     }
 
@@ -34,6 +36,7 @@ enum ModelWarmUp {
     nonisolated static func markLoaded(_ model: Model) {
         guard let defaults, defaults.string(forKey: defaultsKey(model)) != currentStamp else { return }
         defaults.set(currentStamp, forKey: defaultsKey(model))
+        Task { @MainActor in ModelWarmUpStatus.shared.refresh() }
     }
 
     /// Whether `model` has not loaded since the app or the system changed.
@@ -74,6 +77,8 @@ final class ModelWarmUpRunner {
             switch model {
             case .qwen3:
                 return service.modelManager?.backend == .coreML && ModelWarmUp.needsWarmUp(.qwen3)
+            case .speakers:
+                return SpeakerDiarizationEngine.bundledModelDirectory() != nil && ModelWarmUp.needsWarmUp(.speakers)
             case .parakeet:
                 return ParakeetEnglishEngine.isAvailable && ModelWarmUp.needsWarmUp(.parakeet)
             }
@@ -92,6 +97,8 @@ final class ModelWarmUpRunner {
             switch model {
             case .qwen3:
                 await transcriptionService.warmUpQwen()
+            case .speakers:
+                await Self.warmUpSpeakers()
             case .parakeet:
                 await ParakeetEnglishEngine.shared.warmUp()
             }
@@ -99,5 +106,47 @@ final class ModelWarmUpRunner {
             // A load that failed is not retried until the next launch or return.
             if ModelWarmUp.needsWarmUp(model) { return }
         }
+    }
+
+    /// Loads the speaker model once and lets it go: about 100 MB, so a
+    /// recording that starts meanwhile and loads its own copy costs little.
+    private static func warmUpSpeakers() async {
+        guard let directory = SpeakerDiarizationEngine.bundledModelDirectory() else { return }
+        do {
+            _ = try await SpeakerDiarizationEngine.loadModels(from: directory)
+            ModelWarmUp.markLoaded(.speakers)
+        } catch {
+            log.error("event=warmUpFailed model=speakers error=\(error.localizedDescription, privacy: .public)")
+        }
+    }
+}
+
+/// Which models still compile on their next load, for the status dot beside
+/// the language: green means a transcription started now waits for no compile.
+@MainActor
+final class ModelWarmUpStatus: ObservableObject {
+    static let shared = ModelWarmUpStatus()
+
+    @Published private(set) var pending: Set<ModelWarmUp.Model>
+
+    private init() {
+        pending = Self.current()
+    }
+
+    func refresh() {
+        let now = Self.current()
+        if now != pending { pending = now }
+    }
+
+    /// Models the app does not ship never wait for a compile.
+    private static func current() -> Set<ModelWarmUp.Model> {
+        Set(ModelWarmUp.Model.allCases.filter { model in
+            switch model {
+            // Qwen3-ASR's dot follows its own load state, compile included.
+            case .qwen3: return false
+            case .speakers: return SpeakerDiarizationEngine.bundledModelDirectory() != nil && ModelWarmUp.needsWarmUp(.speakers)
+            case .parakeet: return ParakeetEnglishEngine.isAvailable && ModelWarmUp.needsWarmUp(.parakeet)
+            }
+        })
     }
 }

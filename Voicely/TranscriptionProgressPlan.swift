@@ -39,17 +39,24 @@ struct TranscriptionProgressPlan: Equatable, Sendable {
 
 /// How far Parakeet is through one pass over a stretch (0...1). FluidAudio
 /// reports its progress as it hands out chunks of audio, then merges them
-/// and re-decodes the seams between them without a word: on a 17.5-minute
-/// meeting on a Mac M4 the reports ran for 2.8 s from 0.7 s into the pass,
-/// and the pass ended 5.7 s after the last one. So its reports fill the first
-/// `reportedShare` of the pass, and the rest moves with the clock, at the
-/// measured ratio to the time the reports took, stopping short of the end
-/// until the pass returns.
+/// and re-decodes the gaps the merge left in audible speech (its seam-gap
+/// repair) without a word. Its reports fill the pass up to where the bar
+/// shows 75% on a Parakeet run; the repair then moves with the clock, as
+/// long as the reports took, up to 99%, and the bar jumps to the end when
+/// the pass returns. Repair took 0.8 to 2.3 times the reports' time on five
+/// AMI meetings on a Mac M4 and about 0.7 times on a 20-minute English note
+/// on an iPhone 17 Pro, so the bar ends with a jump or a wait near the end.
 struct ParakeetPassProgress: Equatable, Sendable {
-    nonisolated static let reportedShare = 0.35
-    nonisolated static let unreportedToReportedRatio = 2.0
+    nonisolated static let reportedShare = share(ofBar: 0.75)
+    nonisolated static let unreportedToReportedRatio = 1.0
     /// How close to the end the clock may take the pass.
-    nonisolated static let clockCeiling = 0.95
+    nonisolated static let clockCeiling = share(ofBar: 0.99)
+
+    /// The share of the pass that brings a Parakeet run's bar to `bar`.
+    nonisolated private static func share(ofBar bar: Double) -> Double {
+        let speakers = TranscriptionProgressPlan.parakeetSpeakerShare
+        return (bar - speakers) / (1 - speakers)
+    }
 
     /// The stretch's length, which says when FluidAudio's last report is in:
     /// it reports nothing for its last chunk, about 15 s of audio.

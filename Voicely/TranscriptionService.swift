@@ -476,7 +476,7 @@ class TranscriptionService: ObservableObject {
     var transcribeImpl: TranscribeImpl = { _, _ in .engineError(nil) }
 
     /// Transcribes one stretch of saved audio with Parakeet. Tests replace it.
-    var transcribeEnglish: EnglishStretchRouting.Transcriber = { _, _, _ in [] }
+    var transcribeEnglish: EnglishStretchRouting.ReportingTranscriber = { _, _, _, _ in [] }
 
     /// Frees Parakeet once a run is done with it. Tests replace it.
     var releaseEnglishEngine: () async -> Void = {
@@ -486,8 +486,13 @@ class TranscriptionService: ObservableObject {
     /// Who spoke when in a saved file, for re-transcription and imports, so
     /// their slices are cut and labelled like a live recording's. Nil without
     /// the speaker model, when it fails, or while a recording runs its own
-    /// speaker model. Tests replace it; by default they run none.
-    var findSpeakerTurns: (URL) async -> LiveSpeakerSnapshot? = { _ in nil }
+    /// speaker model. Reports the seconds of audio judged so far as it goes.
+    /// Tests replace it; by default they run none.
+    var findSpeakerTurns: (URL, @escaping @Sendable (TimeInterval) -> Void) async -> LiveSpeakerSnapshot? = { _, _ in nil }
+
+    /// Seconds of audio `SpeakerDiarizationEngine.turns` judges between two
+    /// `onWork` calls: its reader hands the model 32,768 samples at 16 kHz at a time.
+    nonisolated static let speakerWorkStepSeconds = 32_768.0 / 16_000.0
     var deviceIDProvider: () -> String = { DeviceIdentity.currentDeviceID }
     var nowProvider: () -> Date = { Date() }
     var audioDurationProvider: (String) async -> TimeInterval? = { filePath in
@@ -571,19 +576,25 @@ class TranscriptionService: ObservableObject {
                 progressCallback: progressCallback
             )
         }
-        self.transcribeEnglish = { [counter = decodeWorkCounter] url, start, end in
+        self.transcribeEnglish = { [counter = decodeWorkCounter] url, start, end, progress in
             // Each step counts as decode work for the background task.
-            try await ParakeetEnglishEngine.shared.transcribe(fileURL: url, startFrame: start, endFrame: end) { _ in
+            try await ParakeetEnglishEngine.shared.transcribe(fileURL: url, startFrame: start, endFrame: end) { fraction in
                 counter.withLock { $0 &+= 1 }
+                progress(fraction)
             }
         }
         if !AppRuntime.isRunningTests {
-            self.findSpeakerTurns = { [weak self, counter = decodeWorkCounter] url in
+            self.findSpeakerTurns = { [weak self, counter = decodeWorkCounter] url, progress in
                 guard let self, self.localRecordingNoteIDs.isEmpty,
                       SpeakerDiarizationEngine.bundledModelDirectory() != nil else { return nil }
+                let steps = OSAllocatedUnfairLock(initialState: 0)
                 do {
                     // Each stretch counts as decode work for the background task.
-                    return try await SpeakerDiarizationEngine.turns(for: url) { counter.withLock { $0 &+= 1 } }
+                    return try await SpeakerDiarizationEngine.turns(for: url) {
+                        counter.withLock { $0 &+= 1 }
+                        let done = steps.withLock { count -> Int in count += 1; return count }
+                        progress(Double(done) * TranscriptionService.speakerWorkStepSeconds)
+                    }
                 } catch {
                     debugLog("⚠️ [TranscriptionService] Speaker detection skipped: \(error)")
                     return nil
@@ -1085,6 +1096,13 @@ class TranscriptionService: ObservableObject {
         guard progressByNoteID[noteID] != clamped else { return }
         progressByNoteID[noteID] = clamped
         savedContinuations[noteID]?.update(progress: Double(clamped))
+    }
+
+    /// Moves the note's bar forward, never back, while this device still
+    /// transcribes it: a report that arrives late is dropped.
+    func raiseExternalProgress(_ progress: Float, for noteID: UUID) {
+        guard activeNoteID == noteID, let current = progressByNoteID[noteID], progress > current else { return }
+        reportExternalProgress(progress, for: noteID)
     }
 
     func endExternalTranscription(noteID: UUID) {
@@ -1709,9 +1727,15 @@ private extension TranscriptionService {
         note.duration = resolvedDuration
         setTelemetryAudioDuration(resolvedDuration, session: session)
         // Where the speaker changes decides where slices are cut, so it comes first.
-        let speakerTurns = await findSpeakerTurns(url)
-        guard stillOwnsAttempt() else { return }
         let englishChoice = EnglishStretchRouting.Mode(languageHint: languageHint(for: note.id)) == .english
+        let progressPlan = TranscriptionProgressPlan(parakeetTranscribes: englishChoice)
+        let speakerTurns = await findSpeakerTurns(url) { [weak self, noteID = note.id] seconds in
+            Task { @MainActor in
+                self?.raiseExternalProgress(progressPlan.speakers(seconds / resolvedDuration), for: noteID)
+            }
+        }
+        guard stillOwnsAttempt() else { return }
+        raiseExternalProgress(progressPlan.speakers(1), for: note.id)
         if shouldSegmentTranscription(audioDuration: resolvedDuration)
             || (!englishChoice && SegmentedAudioTranscriber.hasSpeakerTurn(in: speakerTurns, endingAt: resolvedDuration)) {
             stopLeaseHeartbeat()
@@ -1734,7 +1758,7 @@ private extension TranscriptionService {
         let onProgress: (Float) -> Void = { [weak self] value in
             // This callback already runs on the main actor. Enqueueing another
             // task can recreate progress after endLocalTranscription cleared it.
-            self?.reportExternalProgress(value, for: noteID)
+            self?.reportExternalProgress(progressPlan.transcription(Double(value)), for: noteID)
         }
 
         logLanguageDecision(noteID: noteID, trigger: "run")
@@ -1863,8 +1887,10 @@ private extension TranscriptionService {
         guard !stretches.isEmpty else { return nil }
         recordModel(.parakeet, session: session)
         await releaseQwenBeforeEnglishStretches(of: session.noteID)
+        let transcribeEnglish = self.transcribeEnglish
         let routed = await EnglishStretchRouting.transcribeStretches(
-            stretches, in: slices, fileURL: fileURL, sampleRate: info.sampleRate, transcribe: transcribeEnglish)
+            stretches, in: slices, fileURL: fileURL, sampleRate: info.sampleRate
+        ) { url, start, end in try await transcribeEnglish(url, start, end, { _ in }) }
         await releaseEnglishEngine()
         guard routed.slices[0].text != nil, !routed.replaced.isEmpty else { return nil }
         return EnglishStretchRouting.transcript(of: routed.slices)

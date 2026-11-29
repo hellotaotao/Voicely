@@ -38,7 +38,9 @@ struct ContinuedProcessingProgressTests {
         }
         await transcriber.transcribe(note: note, sourceURL: url)
 
-        let halfwayThroughEach: [Float] = [7.0 / 40, 21.0 / 40, 34.0 / 40].map { Float($0) }
+        // Finding speakers fills the first share of the bar, transcribing the rest.
+        let plan = TranscriptionProgressPlan(parakeetTranscribes: false)
+        let halfwayThroughEach: [Float] = [7.0 / 40, 21.0 / 40, 34.0 / 40].map { plan.transcription($0) }
         #expect(observed == halfwayThroughEach.flatMap { [$0, $0] })
         #expect(note.transcriptionOutcome == .transcribed)
     }

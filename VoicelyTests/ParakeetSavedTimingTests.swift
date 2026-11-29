@@ -10,7 +10,7 @@ struct ParakeetSavedTimingTests {
         let service = TranscriptionService()
         let transcriber = Self.transcriber(service: service)
         transcriber.storeImportedAudio = { _ in "listening-copy.m4a" }
-        transcriber.transcribeEnglish = { _, _, _ in
+        transcriber.transcribeEnglish = { _, _, _, _ in
             [TimedWord(text: "Hello,", start: 2, end: 3), TimedWord(text: "world.", start: 4, end: 5)]
         }
         let note = VoiceNote(title: "Import", audioFilePath: "")
@@ -27,6 +27,9 @@ struct ParakeetSavedTimingTests {
         ])
     }
 
+    /// Parakeet takes the whole file in one pass and writes no checkpoint of
+    /// its own, but a checkpoint an earlier run left still resumes at its
+    /// frame with the new words at their place in the file.
     @Test func longEnglishImportResumesWithItsTimedWordsAtTheRightAudioPositions() async throws {
         let url = try SegmentedAudioTestSupport.makeSilentCAF(seconds: 42)
         defer { try? FileManager.default.removeItem(at: url) }
@@ -35,23 +38,19 @@ struct ParakeetSavedTimingTests {
         let transcriber = Self.transcriber(service: service, store: store)
         let note = VoiceNote(title: "Import", audioFilePath: "saved.m4a")
         service.setLanguageKey("english", for: note.id)
+        var first = TranscriptSpanBuilder()
+        first.append("First.", start: 0, end: 14, wordTimings: [.init(offset: 0, length: 6, start: 4, end: 5)])
+        store.save(.init(lastFrame: 14 * 16_000, totalFrames: 42 * 16_000, accumulatedText: "First.",
+                         failedRanges: [], updatedAt: Date(), spans: first.spans,
+                         parakeetWroteText: true, qwenWroteText: false), for: note.id)
         var starts: [Int64] = []
-        transcriber.transcribeEnglish = { _, start, _ in
+        transcriber.transcribeEnglish = { _, start, _, _ in
             starts.append(start)
-            if start == 0 { return [TimedWord(text: "First.", start: 4, end: 5)] }
             return [TimedWord(text: "Second.", start: 18, end: 19), TimedWord(text: "Third.", start: 30, end: 31)]
         }
-        transcriber.shouldStopForBackground = { store.load(for: note.id) != nil }
         await transcriber.transcribe(note: note, sourceURL: url)
 
-        let checkpoint = try #require(store.load(for: note.id))
-        #expect(checkpoint.lastFrame == 14 * 16_000)
-        #expect(checkpoint.spans?.first?.wordTimings == [.init(offset: 0, length: 6, start: 4, end: 5)])
-
-        transcriber.shouldStopForBackground = { false }
-        await transcriber.transcribe(note: note, sourceURL: url)
-
-        #expect(starts == [0, 14 * 16_000])
+        #expect(starts == [14 * 16_000])
         #expect(note.transcription == "First.\nSecond.\nThird.")
         #expect(note.transcriptSpans?.map { $0.wordTimings ?? [] } == [
             [.init(offset: 0, length: 6, start: 4, end: 5)],
@@ -59,6 +58,30 @@ struct ParakeetSavedTimingTests {
             [.init(offset: 0, length: 6, start: 30, end: 31)]
         ])
         #expect(store.load(for: note.id) == nil)
+    }
+
+    @Test func englishImportStoppedForTheBackgroundStartsOverWithoutACheckpoint() async throws {
+        let url = try SegmentedAudioTestSupport.makeSilentCAF(seconds: 42)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let service = TranscriptionService()
+        let store = SegmentedAudioTestSupport.makeStore()
+        let transcriber = Self.transcriber(service: service, store: store)
+        let note = VoiceNote(title: "Import", audioFilePath: "saved.m4a")
+        service.setLanguageKey("english", for: note.id)
+        var starts: [Int64] = []
+        transcriber.transcribeEnglish = { _, start, _, _ in
+            starts.append(start)
+            return [TimedWord(text: "Only.", start: 4, end: 5)]
+        }
+        transcriber.shouldStopForBackground = { true }
+        await transcriber.transcribe(note: note, sourceURL: url)
+        #expect(starts.isEmpty)
+        #expect(store.load(for: note.id) == nil)
+
+        transcriber.shouldStopForBackground = { false }
+        await transcriber.transcribe(note: note, sourceURL: url)
+        #expect(starts == [0])
+        #expect(note.transcription == "Only.")
     }
 
     @Test func englishRetranscriptionGetsTimingsAndQwenFallbackDoesNotReuseThem() async throws {

@@ -285,6 +285,9 @@ enum EnglishStretchRouting {
     /// and end frame. Returns the words timed from the start of the file.
     typealias Transcriber = (URL, Int64, Int64) async throws -> [TimedWord]
 
+    /// A `Transcriber` that also reports how far through the stretch it is (0...1).
+    typealias ReportingTranscriber = (URL, Int64, Int64, @escaping @Sendable (Double) -> Void) async throws -> [TimedWord]
+
     /// Transcribes the stretches of `slices` with Parakeet and puts its words
     /// in their slices. Returns the slices and the indices it replaced; a
     /// stretch that fails keeps Qwen3-ASR's text.
@@ -359,6 +362,70 @@ enum EnglishStretchRouting {
             buckets[index].append(word)
         }
         return buckets
+    }
+
+    /// A stretch of the file and the words Parakeet heard in it.
+    struct PauseSlice: Equatable, Sendable {
+        var start: TimeInterval
+        var end: TimeInterval
+        var words: [TimedWord]
+    }
+
+    /// Cuts Parakeet's words for `[start, end)` seconds of a file into the
+    /// lines a Qwen3-ASR run of the same file would have: each slice ends in
+    /// the longest pause that reaches between `minimumSeconds` and
+    /// `targetSeconds` into it, and a last slice shorter than
+    /// `shortTailSeconds` joins the one before. Parakeet's own word times
+    /// replace the neural VAD and a temporary file per slice, which cost
+    /// about 0.2 s a slice on an iPhone 17 Pro, 13 s for a 20-minute file.
+    /// The window is measured from a slice's first word, so silence before it
+    /// joins the slice instead of making a line of its own.
+    static func slicesAtPauses(
+        _ words: [TimedWord],
+        from start: TimeInterval,
+        to end: TimeInterval,
+        targetSeconds: TimeInterval = Qwen3SliceLimits.current.chunkSeconds,
+        minimumSeconds: TimeInterval = Qwen3SliceLimits.current.minimumCutSeconds,
+        shortTailSeconds: TimeInterval = IncrementalTranscriptionCoordinator.shortTailSeconds
+    ) -> [PauseSlice] {
+        let words = words.sorted { $0.start < $1.start }
+        guard !words.isEmpty, end > start else { return [] }
+        var slices: [PauseSlice] = []
+        var sliceStart = start
+        var first = 0
+        func finish() { slices.append(PauseSlice(start: sliceStart, end: end, words: Array(words[first...]))) }
+        while first < words.count {
+            let anchor = max(sliceStart, words[first].start)
+            guard end - anchor > targetSeconds else { finish(); break }
+            let earliest = anchor + minimumSeconds
+            let latest = anchor + targetSeconds
+            // The pause before word k ends the slice with words[first..<k].
+            // A pause that runs past the target is cut in its middle, which
+            // keeps each side's silence short.
+            var best: (k: Int, cut: TimeInterval, length: TimeInterval)?
+            var afterTarget: (k: Int, cut: TimeInterval)?
+            for k in (first + 1)..<max(first + 1, words.count) {
+                let pauseStart = words[k - 1].end
+                let pauseEnd = words[k].start
+                if pauseStart > latest {
+                    afterTarget = (k, (pauseStart + pauseEnd) / 2)
+                    break
+                }
+                guard pauseEnd >= earliest else { continue }
+                let cut = max((pauseStart + pauseEnd) / 2, earliest)
+                let length = pauseEnd - pauseStart
+                // On a tie, the later pause, so slices stay near the target.
+                if best.map({ length >= $0.length }) ?? true { best = (k, cut, length) }
+            }
+            // No pause in reach: a word longer than the window, or silence
+            // to the end of the file.
+            guard let (k, cut) = best.map({ ($0.k, $0.cut) }) ?? afterTarget,
+                  cut > sliceStart, cut < end, end - cut >= shortTailSeconds else { finish(); break }
+            slices.append(PauseSlice(start: sliceStart, end: cut, words: Array(words[first..<k])))
+            sliceStart = cut
+            first = k
+        }
+        return slices
     }
 
     /// Keep the exact existing transcript formatting. A timing is attached

@@ -46,13 +46,14 @@ final class SegmentedAudioTranscriber {
     }
 
     /// Transcribes one stretch of the file with Parakeet. Tests replace it.
-    var transcribeEnglish: EnglishStretchRouting.Transcriber
+    var transcribeEnglish: EnglishStretchRouting.ReportingTranscriber
 
     /// Frees Parakeet once a run is done with it. Tests replace it.
     var releaseEnglishEngine: () async -> Void
 
-    /// Who spoke when in the file and where the speaker changes. Tests replace it.
-    var findSpeakerTurns: (URL) async -> LiveSpeakerSnapshot?
+    /// Who spoke when in the file and where the speaker changes, reporting the
+    /// seconds of audio judged so far. Tests replace it.
+    var findSpeakerTurns: (URL, @escaping @Sendable (TimeInterval) -> Void) async -> LiveSpeakerSnapshot?
     /// This run's speakers: Qwen3-ASR slices end where the speaker changes and
     /// each goes to whoever held it, as in a live recording.
     private var speakerTurns: LiveSpeakerSnapshot?
@@ -67,6 +68,8 @@ final class SegmentedAudioTranscriber {
     private var parakeetWords: ArraySlice<TimedWord>?
     /// How long Parakeet's run took, until a slice has counted it.
     private var parakeetSeconds: TimeInterval = 0
+    /// Where Parakeet's pass over the file is, while it runs.
+    private var parakeetPass: ParakeetPassProgress?
 
     /// When true, the segment loop stops at the next boundary, leaving the
     /// sidecar intact for later resume. Wired to background-time expiration.
@@ -77,6 +80,8 @@ final class SegmentedAudioTranscriber {
     /// processing task that reports nothing for ~30 s.
     private var activeSegment: (noteID: UUID, start: Int64, end: Int64, total: Int64)?
     private var reportedProgress: Float = 0
+    /// How this run's one progress bar is shared between finding speakers and transcribing.
+    private var progressPlan = TranscriptionProgressPlan(speakerShare: 0)
     /// The claim this run made; another device taking the note over replaces it.
     private var attemptID: String?
 
@@ -108,6 +113,7 @@ final class SegmentedAudioTranscriber {
                     speakerTurns suppliedTurns: LiveSpeakerSnapshot?? = nil) async {
         transcriptionService.logLanguageDecision(noteID: note.id, trigger: "run")
         parakeetFirst = EnglishStretchRouting.Mode(languageHint: transcriptionService.languageHint(for: note.id)) == .english
+        progressPlan = TranscriptionProgressPlan(parakeetTranscribes: parakeetFirst)
         await run(note: note, sourceURL: sourceURL, telemetrySession: suppliedSession, speakerTurns: suppliedTurns)
         speakerTurns = nil
         if parakeetFirst { await releaseEnglishEngine() }
@@ -191,14 +197,20 @@ final class SegmentedAudioTranscriber {
         // "Transcribing…" state and progress, like the in-process path.
         transcriptionService.beginExternalTranscription(noteID: note.id)
         defer { transcriptionService.endExternalTranscription(noteID: note.id) }
+        reportedProgress = 0
 
         if let suppliedTurns {
             speakerTurns = suppliedTurns
         } else {
-            speakerTurns = await findSpeakerTurns(sourceURL)
+            let plan = progressPlan
+            speakerTurns = await findSpeakerTurns(sourceURL) { [weak self, noteID = note.id] seconds in
+                Task { @MainActor in self?.reportProgress(plan.speakers(seconds / duration), for: noteID) }
+            }
             if transcriptionService.isDiscarded(noteID: note.id) { return }
             guard ownsRun(note) else { return }
         }
+        // A caller that found the speakers itself filled their share already.
+        reportProgress(progressPlan.speakers(1), for: note.id)
 
         if info.totalFrames <= singlePassFrameLimit(info.sampleRate),
            parakeetFirst || !Self.hasSpeakerTurn(in: speakerTurns, endingAt: duration) {
@@ -393,9 +405,49 @@ final class SegmentedAudioTranscriber {
         var accumulatedDuration: TimeInterval = 0
 
         transcriptionService.reportExternalPreview(accumulatedText, for: noteID)
-        reportedProgress = Float(start) / Float(info.totalFrames)
-        transcriptionService.reportExternalProgress(reportedProgress, for: noteID)
+        reportTranscriptionProgress(frame: start, of: info.totalFrames, for: noteID)
         defer { activeSegment = nil }
+
+        // An English choice: Parakeet transcribes the rest of the file in one
+        // go and its words are cut into lines at their own pauses, with no
+        // slice files or checkpoints, which a 7 s pass over 20 minutes does
+        // not need. Without its words, Qwen3-ASR takes the slices below.
+        if parakeetFirst, !parakeetRan, start < info.totalFrames {
+            if transcriptionService.isRunCancelled(noteID: noteID) || transcriptionService.isUserPaused(note) || Task.isCancelled {
+                pause(note)
+                return
+            }
+            if shouldStopForBackground() { pause(note); return }
+            await runParakeet(on: sourceURL, from: start, to: info.totalFrames, totalFrames: info.totalFrames, noteID: noteID)
+            if transcriptionService.isDiscarded(noteID: noteID) { return }
+            guard ownsRun(note) else { return }
+            if transcriptionService.isRunCancelled(noteID: noteID) || transcriptionService.isUserPaused(note) || Task.isCancelled {
+                pause(note)
+                return
+            }
+            if let words = parakeetWords {
+                for slice in EnglishStretchRouting.slicesAtPauses(Array(words), from: seconds(start), to: seconds(info.totalFrames)) {
+                    guard let rendered = EnglishStretchRouting.render(slice.words),
+                          let text = IncrementalTranscriptionCoordinator.finalizedSegmentText(rendered.text) else { continue }
+                    let wordTimings = text.utf16.elementsEqual(rendered.text.utf16) ? rendered.wordTimings : nil
+                    pieces.append(text)
+                    spans.append(text, start: slice.start, end: slice.end, wordTimings: wordTimings)
+                    parakeetHasText = true
+                    producedAnyText = true
+                }
+                parakeetWords = nil
+                lastModelIdentifier = EnglishStretchRouting.parakeetOnlyModelIdentifier
+                accumulatedDuration += parakeetSeconds
+                parakeetSeconds = 0
+                transcriptionService.recordProcessedAudio(start: seconds(start), end: seconds(info.totalFrames), session: session)
+                start = info.totalFrames
+                accumulatedText = joinTranscriptPieces(pieces)
+                transcriptionService.reportExternalPreview(accumulatedText, for: noteID)
+                note.transcriptionLeaseExpiresAt = nowProvider().addingTimeInterval(transcriptionService.leaseDuration)
+                reportTranscriptionProgress(frame: start, of: info.totalFrames, for: noteID)
+            }
+        }
+
         while start < info.totalFrames {
             if transcriptionService.isDiscarded(noteID: noteID) { return }
             guard ownsRun(note) else { return }
@@ -526,7 +578,7 @@ final class SegmentedAudioTranscriber {
                                      parakeetWroteText: parakeetHasText, qwenWroteText: qwenHasText), for: noteID)
             transcriptionService.reportExternalPreview(accumulatedText, for: noteID)
             note.transcriptionLeaseExpiresAt = nowProvider().addingTimeInterval(transcriptionService.leaseDuration)
-            reportProgress(Float(start) / Float(info.totalFrames), for: noteID)
+            reportTranscriptionProgress(frame: start, of: info.totalFrames, for: noteID)
         }
 
         guard ownsRun(note) else { return }
@@ -619,7 +671,10 @@ final class SegmentedAudioTranscriber {
         _ sliceURL: URL, of sourceURL: URL, from start: Int64, to end: Int64, info: AudioInfo
     ) async -> TranscriptionOutcome {
         guard parakeetFirst else { return await transcribeSegmentOutcome(sliceURL) }
-        if !parakeetRan { await runParakeet(on: sourceURL, from: start, to: info.totalFrames) }
+        if !parakeetRan {
+            await runParakeet(on: sourceURL, from: start, to: info.totalFrames, totalFrames: info.totalFrames,
+                              noteID: telemetrySession?.noteID)
+        }
         guard let words = parakeetWords else { return await transcribeSegmentOutcome(sliceURL) }
 
         let boundary = end < info.totalFrames ? Double(end) / info.sampleRate : .infinity
@@ -635,12 +690,34 @@ final class SegmentedAudioTranscriber {
             wordTimings: rendered.wordTimings))
     }
 
-    private func runParakeet(on sourceURL: URL, from start: Int64, to end: Int64) async {
+    private func runParakeet(on sourceURL: URL, from start: Int64, to end: Int64, totalFrames: Int64, noteID: UUID?) async {
         parakeetRan = true
         if let telemetrySession { transcriptionService.recordModel(.parakeet, session: telemetrySession) }
         let started = nowProvider()
+        // Parakeet's own reports, and the clock once they stop (`ParakeetPassProgress`).
+        let sampleRate = Self.readAudioInfo(sourceURL)?.sampleRate ?? 16_000
+        parakeetPass = ParakeetPassProgress(stretchSeconds: Double(end - start) / sampleRate)
+        func showPass() {
+            guard let noteID, let pass = parakeetPass else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            let frame = start + Int64(Double(end - start) * pass.fraction(at: now))
+            reportTranscriptionProgress(frame: frame, of: totalFrames, for: noteID)
+        }
+        let clock = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                showPass()
+            }
+        }
+        defer {
+            clock.cancel()
+            parakeetPass = nil
+        }
         do {
-            let words = try await transcribeEnglish(sourceURL, start, end)
+            let words = try await transcribeEnglish(sourceURL, start, end) { [weak self] fraction in
+                let now = ProcessInfo.processInfo.systemUptime
+                Task { @MainActor in self?.parakeetPass?.report(fraction, at: now) }
+            }
             if !words.isEmpty { parakeetWords = words.sorted { $0.start < $1.start }[...] }
             parakeetSeconds = nowProvider().timeIntervalSince(started)
             if words.isEmpty { transcriptionService.logParakeetFallback(noteID: telemetrySession?.noteID, reason: "parakeetEmpty") }
@@ -670,7 +747,8 @@ final class SegmentedAudioTranscriber {
         await transcriptionService.releaseQwenBeforeEnglishStretches(of: note.id)
         let transcribeEnglish = self.transcribeEnglish
         let routed = await EnglishStretchRouting.transcribeStretches(
-            stretches, in: slices, fileURL: sourceURL, sampleRate: sampleRate, transcribe: transcribeEnglish)
+            stretches, in: slices, fileURL: sourceURL, sampleRate: sampleRate
+        ) { url, start, end in try await transcribeEnglish(url, start, end, { _ in }) }
         await releaseEnglishEngine()
         return routed.replaced.isEmpty ? nil : routed
     }
@@ -681,11 +759,19 @@ final class SegmentedAudioTranscriber {
         guard let segment = activeSegment, segment.total > 0 else { return }
         let within = Double(min(max(fraction, 0), 1))
         let frame = Double(segment.start) + within * Double(segment.end - segment.start)
-        reportProgress(Float(frame / Double(segment.total)), for: segment.noteID)
+        reportProgress(progressPlan.transcription(frame / Double(segment.total)), for: segment.noteID)
     }
 
+    /// The bar once the transcript reaches `frame` of the file.
+    private func reportTranscriptionProgress(frame: Int64, of total: Int64, for noteID: UUID) {
+        guard total > 0 else { return }
+        reportProgress(progressPlan.transcription(Double(frame) / Double(total)), for: noteID)
+    }
+
+    /// Only forward movement is reported, and only while this run still shows
+    /// the note: a report that arrives after the run is dropped.
     private func reportProgress(_ value: Float, for noteID: UUID) {
-        guard value > reportedProgress else { return }
+        guard value > reportedProgress, transcriptionService.activeNoteID == noteID else { return }
         reportedProgress = value
         transcriptionService.reportExternalProgress(value, for: noteID)
     }

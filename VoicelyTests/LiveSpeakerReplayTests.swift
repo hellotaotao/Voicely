@@ -154,7 +154,7 @@ struct LiveSpeakerReplayTests {
             let transcriber = SegmentedAudioTranscriber(
                 transcriptionService: TranscriptionService(),
                 progressStore: SegmentProgressStore(rootDirectory: TestTemporaryDirectory.directoryURL(prefix: "speaker_retranscribe_")))
-            transcriber.findSpeakerTurns = { url in try? await SpeakerDiarizationEngine.turns(for: url) }
+            transcriber.findSpeakerTurns = { url, _ in try? await SpeakerDiarizationEngine.turns(for: url) }
             let placeholder = PlaceholderText()
             transcriber.transcribeSegmentOutcome = { _ in
                 .transcribed(.init(text: await placeholder.next(), duration: 0, modelIdentifier: "m"))
@@ -180,7 +180,7 @@ struct LiveSpeakerReplayTests {
         await modelManager.loadModel()
         try #require(modelManager.isModelLoaded(), "The speech model could not be loaded")
         let service = TranscriptionService(modelManager: modelManager)
-        service.findSpeakerTurns = { url in try? await SpeakerDiarizationEngine.turns(for: url) }
+        service.findSpeakerTurns = { url, _ in try? await SpeakerDiarizationEngine.turns(for: url) }
         service.prepareAudioFileForReading = { URL(fileURLWithPath: $0) }
         for name in ["test-2-sports", "validation-2-education"] {
             let url = LiveSpeakerReplayFixture.directory.appendingPathComponent("\(name).caf")

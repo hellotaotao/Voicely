@@ -49,7 +49,7 @@ struct EnglishQwenComparisonTests {
         try #require(modelManager.isModelLoaded(), "The speech model could not be loaded")
         let service = TranscriptionService(modelManager: modelManager)
         service.englishModelIsReady = { false }
-        service.findSpeakerTurns = { url in try? await SpeakerDiarizationEngine.turns(for: url) }
+        service.findSpeakerTurns = { url, _ in try? await SpeakerDiarizationEngine.turns(for: url) }
         service.prepareAudioFileForReading = { URL(fileURLWithPath: $0) }
 
         let recordings = try FileManager.default.contentsOfDirectory(atPath: Self.directory.path)

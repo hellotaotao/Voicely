@@ -358,7 +358,7 @@ struct EnglishStretchTranscriptionTests {
             return .transcribed(.init(text: "q\(decoded)", duration: 1, modelIdentifier: "m",
                                       language: languages[decoded]))
         }
-        transcriber.transcribeEnglish = { _, start, end in Self.words(for: 0...12, start: start, end: end) }
+        transcriber.transcribeEnglish = { _, start, end, _ in Self.words(for: 0...12, start: start, end: end) }
         transcriber.releaseEnglishEngine = {}
         let note = VoiceNote(title: "Import", audioFilePath: "")
         service.setLanguageKey("auto", for: note.id)
@@ -390,7 +390,7 @@ struct EnglishStretchTranscriptionTests {
             .transcribed(.init(text: qwenText, duration: 1, modelIdentifier: "m", language: language))
         }
         var stretches: [(Int64, Int64)] = []
-        transcriber.transcribeEnglish = { url, start, end in
+        transcriber.transcribeEnglish = { url, start, end, _ in
             stretches.append((start, end))
             return try await parakeet(url, start, end)
         }
@@ -461,7 +461,7 @@ struct EnglishStretchTranscriptionTests {
             return qwen
         }
         var stretches: [(Int64, Int64)] = []
-        service.transcribeEnglish = { url, start, end in
+        service.transcribeEnglish = { url, start, end, _ in
             stretches.append((start, end))
             return try await parakeet(url, start, end)
         }
@@ -553,7 +553,7 @@ struct EnglishStretchTranscriptionTests {
             return qwen
         }
         var stretches: [(Int64, Int64)] = []
-        transcriber.transcribeEnglish = { _, start, end in
+        transcriber.transcribeEnglish = { _, start, end, _ in
             stretches.append((start, end))
             return try parakeet()
         }
@@ -705,7 +705,7 @@ struct EnglishStretchTranscriptionTests {
         }
 
         service.transcribeImpl = { _, _ in "qwen" }
-        service.transcribeEnglish = { _, _, _ in [TimedWord(text: "parakeet", start: 4, end: 5)] }
+        service.transcribeEnglish = { _, _, _, _ in [TimedWord(text: "parakeet", start: 4, end: 5)] }
         service.releaseEnglishEngine = {}
         let note = VoiceNote(title: "Saved", audioFilePath: url.path)
         note.transcriptionOriginDeviceID = "this-device"
@@ -950,7 +950,7 @@ struct EnglishRecordingTests {
             qwenCalls += 1
             return "qwen"
         }
-        service.transcribeEnglish = { _, _, _ in [TimedWord(text: "parakeet", start: 4, end: 5)] }
+        service.transcribeEnglish = { _, _, _, _ in [TimedWord(text: "parakeet", start: 4, end: 5)] }
         let other = VoiceNote(title: "Chinese", audioFilePath: url.path)
         let english = VoiceNote(title: "English", audioFilePath: url.path)
         for note in [other, english] {
@@ -992,7 +992,7 @@ struct EnglishRecordingTests {
             qwenCalls += 1
             return "qwen"
         }
-        service.transcribeEnglish = { _, _, _ in parakeetWords }
+        service.transcribeEnglish = { _, _, _, _ in parakeetWords }
         return (service, manager, { loads }, { qwenCalls })
     }
 
@@ -1193,7 +1193,7 @@ struct EnglishRecordingTests {
             return "qwen"
         }
         var loadedWhenParakeetRan: [Bool] = []
-        service.transcribeEnglish = { _, _, _ in
+        service.transcribeEnglish = { _, _, _, _ in
             loadedWhenParakeetRan.append(setup.manager.isModelLoaded())
             return [TimedWord(text: "parakeet", start: 4, end: 5)]
         }

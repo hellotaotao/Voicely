@@ -30,7 +30,7 @@ struct SpeakerRetranscriptionTests {
                                         store: SegmentProgressStore) -> SegmentedAudioTranscriber {
         let transcriber = SegmentedAudioTestSupport.makeTranscriber(store: store)
         transcriber.nextCutFrame = { _, start, _ in start + 14 * 16_000 }
-        transcriber.findSpeakerTurns = { _ in turns }
+        transcriber.findSpeakerTurns = { _, _ in turns }
         transcriber.transcribeSegmentOutcome = { url in
             .transcribed(.init(text: await log.record(url), duration: 1, modelIdentifier: "m"))
         }
@@ -115,7 +115,7 @@ struct SpeakerRetranscriptionTests {
         service.deviceIDProvider = { "this-device" }
         service.prepareAudioFileForReading = { URL(fileURLWithPath: $0) }
         service.audioDurationProvider = { _ in 10 }
-        service.findSpeakerTurns = { _ in
+        service.findSpeakerTurns = { _, _ in
             LiveSpeakerSnapshot(
                 coveredSeconds: 10,
                 ranges: [SpeakerTimeRange(speaker: 0, start: 0, end: 3.8), SpeakerTimeRange(speaker: 1, start: 4.2, end: 10)],

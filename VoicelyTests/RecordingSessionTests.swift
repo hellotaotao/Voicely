@@ -202,7 +202,7 @@ struct RecordingSessionTests {
         // Parakeet fails and Qwen3-ASR is not loaded, so a queued recording
         // stays queued and live text stays as it is.
         transcription.keepEnglishEngineLoaded = { _ in }
-        transcription.transcribeEnglish = { _, _, _ in throw ParakeetDown() }
+        transcription.transcribeEnglish = { _, _, _, _ in throw ParakeetDown() }
         transcription.releaseEnglishEngine = {}
         transcription.prepareAudioFileForReading = { _ in pcmURL }
         let session = RecordingSession(audioService: audio, transcriptionService: transcription)

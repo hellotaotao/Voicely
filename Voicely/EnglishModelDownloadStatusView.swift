@@ -35,7 +35,7 @@ enum EnglishModelDownloadCopy {
     }
 
     static var footnote: String {
-        String(localized: "You can record and transcribe now. Once it's in, English & European languages get much faster and more accurate.")
+        String(localized: "You can record and transcribe now. Once it's in, English & European languages transcribe at least 4× faster.")
     }
 }
 

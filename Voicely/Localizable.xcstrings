@@ -21391,60 +21391,60 @@
         }
       }
     },
-    "You can record and transcribe now. Once it's in, English & European languages get much faster and more accurate.": {
+    "You can record and transcribe now. Once it's in, English & European languages transcribe at least 4× faster.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kannst schon jetzt aufnehmen und transkribieren. Sobald es geladen ist, werden Englisch und europäische Sprachen viel schneller und genauer transkribiert."
+            "value": "Du kannst schon jetzt aufnehmen und transkribieren. Sobald es geladen ist, werden Englisch und europäische Sprachen mindestens 4× schneller transkribiert."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ya puedes grabar y transcribir. Cuando termine la descarga, el inglés y los idiomas europeos se transcribirán mucho más rápido y con más precisión."
+            "value": "Ya puedes grabar y transcribir. Cuando termine la descarga, el inglés y los idiomas europeos se transcribirán al menos 4 veces más rápido."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous pouvez déjà enregistrer et transcrire. Une fois le modèle téléchargé, l’anglais et les langues européennes sont transcrits bien plus vite et plus précisément."
+            "value": "Vous pouvez déjà enregistrer et transcrire. Une fois le modèle téléchargé, l’anglais et les langues européennes sont transcrits au moins 4 fois plus vite."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "今すぐ録音と文字起こしができます。ダウンロードが終わると、英語とヨーロッパの言語の文字起こしがずっと速く、より正確になります。"
+            "value": "今すぐ録音と文字起こしができます。ダウンロードが終わると、英語とヨーロッパの言語の文字起こしが4倍以上速くなります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "지금 바로 녹음하고 받아쓸 수 있습니다. 다운로드가 끝나면 영어 및 유럽 언어를 훨씬 빠르고 더 정확하게 받아씁니다."
+            "value": "지금 바로 녹음하고 받아쓸 수 있습니다. 다운로드가 끝나면 영어 및 유럽 언어를 4배 이상 빠르게 받아씁니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Você já pode gravar e transcrever. Quando o download terminar, o inglês e os idiomas europeus serão transcritos muito mais rápido e com mais precisão."
+            "value": "Você já pode gravar e transcrever. Quando o download terminar, o inglês e os idiomas europeus serão transcritos pelo menos 4 vezes mais rápido."
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "現在就能錄音和轉寫。下載好後，英文和歐洲語言會轉得快很多，也更準。"
+            "value": "現在就能錄音和轉寫。下載好後，英文和歐洲語言會轉得快至少 4 倍。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "现在就能录音和转写。下好后，英语和欧洲语言会转得快很多，也更准。"
+            "value": "现在就能录音和转写。下好后，英语和欧洲语言会转得快至少 4 倍。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "現在就能錄音和轉寫。下載好後，英文和歐洲語言會轉得快很多，也更準。"
+            "value": "現在就能錄音和轉寫。下載好後，英文和歐洲語言會轉得快至少 4 倍。"
           }
         }
       }

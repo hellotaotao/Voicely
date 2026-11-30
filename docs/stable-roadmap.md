@@ -211,6 +211,10 @@ re-transcribe / 整文件转录时这两个值出不来；live transcription 正
 
 - **CloudKit Prod schema**：新增 `@Model` 类型或存储字段的版本，上传前要在 CloudKit Console 把 schema 部署到 Prod。最近一次是 2026-11-03 随 0.31.0 部署的 `NoteFolder` 和 `folderSlot`，部署前要核对确认对话框里没有只在 Debug 跑过的 `alternateTranscriptData`（2026-10-31 撤掉的"千问版本可以切回"留下的字段，一旦进 Prod 就删不掉）。
 
+**1.3.0 上架当天**
+
+- ⬜ **同步改官网**（`Voicely-web` 仓库，2026-12-01 记）：官网照 1.2.0 写的是"三个模型都打包在 app 里，装好后什么都不用下载"、"约 1.7 GB"。1.3.0 起 iPhone/iPad 包不带英语和欧洲语言模型（Parakeet Ultra，装完后由系统下载，563 MB），iOS 包约 1.0 GB；Mac 包不变，仍约 1.7 GB。要改的地方：首页 `src/productMessaging.ts` 的 `underTheHood` 末条和 `requirements`（测试 `productMessaging.test.ts` 里断言了 "nothing to download after install" 和 "1.7 GB"，一起改）；`public/support/index.html` 的 Requirements；`public/compare/transcription-apps/index.html` 里 Voicely 那段的"about 1.7 GB""nothing to download"。按商店实际显示的大小写。背景：AI 助手推荐 app 时会读官网，2026-11-30 起官网改为构建时预渲染，爬虫能读到全文，写错的数字会被原样转述。
+
 ### 发布前 iPhone 清单
 
 公开发布的门槛，日常版本不等它。每条末尾是来源，背景和 Mac 上的结果在"五"里。

@@ -351,9 +351,19 @@ struct SpeakerTranscriptPresentation: Equatable {
         let speakerID: Int
     }
 
+    /// A short stretch nobody could be sure of is shown in a lighter color at
+    /// the end of the turn before it instead of under its own heading: a few
+    /// words at a change of speaker, or a quick interjection the speaker talks
+    /// straight through. A longer one, or one the speaker stops for, keeps its
+    /// own "uncertain speaker" heading.
+    static let inlineUncertainMaximumWords = 6.0
+    static let inlineUncertainMaximumPause: TimeInterval = 3
+
     let text: String
     let headings: [NSRange]
     let editableHeadings: [EditableHeading]
+    /// Display ranges of uncertain text shown inside another speaker's turn.
+    let inlineUncertainRanges: [NSRange]
     let playbackUnits: [TranscriptUnit]
     private let pieces: [Piece]
 
@@ -368,23 +378,26 @@ struct SpeakerTranscriptPresentation: Equatable {
             if let start = unit.start { anchors.append((scan, start)) }
             scan += unit.length
         }
+        let inline = Self.inlineUncertainUnits(in: speakers.units, source: source)
         var anchorIndex = 0
         var rendered = ""
         var headingRanges: [NSRange] = []
         var editable: [EditableHeading] = []
+        var inlineRanges: [NSRange] = []
         var playback: [TranscriptUnit] = []
         var pieces: [Piece] = []
         var offset = 0
         var displayedOffset = 0
         var previousSpeaker: Int?
-        for unit in speakers.units {
-            let firstInTurn = offset == 0 || unit.speaker != previousSpeaker
+        for (index, unit) in speakers.units.enumerated() {
+            let speaker = inline[index] ? previousSpeaker : unit.speaker
+            let firstInTurn = offset == 0 || speaker != previousSpeaker
             if firstInTurn {
                 let separator = offset == 0 ? "" : "\n\n"
-                let name = label(unit.speaker)
+                let name = label(speaker)
                 let heading = NSRange(location: displayedOffset + separator.utf16.count, length: name.utf16.count)
                 headingRanges.append(heading)
-                if let speaker = unit.speaker, heading.length > 0 {
+                if let speaker, heading.length > 0 {
                     editable.append(EditableHeading(range: heading, speakerID: speaker))
                 }
                 let inserted = separator + name + "\n"
@@ -395,6 +408,13 @@ struct SpeakerTranscriptPresentation: Equatable {
             let range = NSRange(location: offset, length: unit.length)
             let displayed = NSRange(location: displayedOffset, length: unit.length)
             rendered.append(source.substring(with: range))
+            if inline[index], unit.length > 0 {
+                if let last = inlineRanges.last, NSMaxRange(last) == displayed.location {
+                    inlineRanges[inlineRanges.count - 1].length += displayed.length
+                } else {
+                    inlineRanges.append(displayed)
+                }
+            }
             if !firstInTurn {
                 pieces[pieces.count - 1].source.length += unit.length
                 pieces[pieces.count - 1].display.length += unit.length
@@ -419,15 +439,66 @@ struct SpeakerTranscriptPresentation: Equatable {
                 start = min(next?.start ?? .infinity, max(playback.last?.start ?? 0, start))
                 playback.append(TranscriptUnit(range: displayed, start: start, spanStart: min(start, estimated.spanStart)))
             }
-            previousSpeaker = unit.speaker
+            previousSpeaker = speaker
             offset += unit.length
             displayedOffset += unit.length
         }
         self.text = rendered
         headings = headingRanges
         editableHeadings = editable
+        inlineUncertainRanges = inlineRanges
         playbackUnits = playback
         self.pieces = pieces
+    }
+
+    /// Marks the units of each uncertain stretch that joins the turn before it.
+    private static func inlineUncertainUnits(in units: [SpeakerTranscript.Unit], source: NSString) -> [Bool] {
+        var runs: [(first: Int, end: Int, offset: Int, length: Int)] = []
+        var offset = 0
+        for (index, unit) in units.enumerated() {
+            if let last = runs.last, units[last.first].speaker == unit.speaker {
+                runs[runs.count - 1].end = index + 1
+                runs[runs.count - 1].length += unit.length
+            } else {
+                runs.append((index, index + 1, offset, unit.length))
+            }
+            offset += unit.length
+        }
+        var inline = Array(repeating: false, count: units.count)
+        for (position, run) in runs.enumerated() where position > 0 && units[run.first].speaker == nil {
+            let text = source.substring(with: NSRange(location: run.offset, length: run.length))
+            guard spokenWordCount(text) <= inlineUncertainMaximumWords else { continue }
+            if position + 1 < runs.count {
+                let next = runs[position + 1]
+                // Between two turns of one speaker, the stretch must not have
+                // stopped them: they carry on within a few seconds.
+                if units[next.first].speaker == units[runs[position - 1].first].speaker {
+                    guard let start = units[run.first].start, let resumed = units[next.first].start,
+                          resumed - start <= inlineUncertainMaximumPause else { continue }
+                }
+            }
+            for index in run.first..<run.end { inline[index] = true }
+        }
+        return inline
+    }
+
+    /// Words in Latin-like scripts; two ideographs count as one word.
+    static func spokenWordCount(_ text: String) -> Double {
+        var words = 0.0
+        var inWord = false
+        for scalar in text.unicodeScalars {
+            if scalar.properties.isIdeographic {
+                words += 0.5
+                inWord = false
+            } else if scalar.properties.isAlphabetic || scalar.properties.numericType != nil
+                        || (inWord && (scalar == "'" || scalar == "\u{2019}")) {
+                if !inWord { words += 1 }
+                inWord = true
+            } else {
+                inWord = false
+            }
+        }
+        return words
     }
 
     func displayRange(for source: NSRange) -> NSRange {

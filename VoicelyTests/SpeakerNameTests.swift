@@ -201,14 +201,15 @@ struct SpeakerNameTests {
         let container = try ModelContainer(for: VoiceNote.self, configurations: configuration)
         let note = VoiceNote(title: "Speaker names test", audioFilePath: "audio.m4a")
         container.mainContext.insert(note)
-        note.setTranscript("One. Two. Three. Four.", spans: [
-            .init(length: 22, start: 0, end: 5,
+        // The uncertain stretch is long enough to keep its own heading.
+        note.setTranscript("One. Two. Nobody could tell who said this Three. Four.", spans: [
+            .init(length: 54, start: 0, end: 5,
                   wordTimings: [.init(offset: 0, length: 3, start: 1, end: 1.25)])
         ])
         let speakers = SpeakerTranscript(audioPath: note.audioFilePath, units: [
             .init(length: 4, start: 1, speaker: 1),
             .init(length: 5, start: 2, speaker: 2),
-            .init(length: 7, start: 3, speaker: nil),
+            .init(length: 39, start: 3, speaker: nil),
             .init(length: 6, start: 4, speaker: 1)
         ])
         try #require(note.setSpeakerTranscript(speakers))

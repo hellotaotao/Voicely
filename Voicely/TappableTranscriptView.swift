@@ -262,6 +262,9 @@ struct TappableTranscriptView: UIViewRepresentable {
             let headingFont = caption.fontDescriptor.withSymbolicTraits(.traitBold).map {
                 UIFont(descriptor: $0, size: caption.pointSize)
             } ?? caption
+            for range in speakerPresentation?.inlineUncertainRanges ?? [] {
+                formatted.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: range)
+            }
             for heading in speakerPresentation?.headings ?? [] {
                 formatted.addAttributes([.font: headingFont, .foregroundColor: UIColor.secondaryLabel], range: heading)
             }

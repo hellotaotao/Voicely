@@ -170,6 +170,59 @@ struct SpeakerTranscriptTests {
         #expect(presentation.playbackUnits.map(\.start) == [1, 3])
     }
 
+    @Test func shortUncertainStretchJoinsTheTurnBeforeItInALighterColor() throws {
+        func present(_ text: String, _ units: [SpeakerTranscript.Unit]) throws -> SpeakerTranscriptPresentation {
+            try #require(SpeakerTranscriptPresentation(
+                text: text, speakers: SpeakerTranscript(audioPath: "a", units: units), label: { "S\($0 ?? 0)" }
+            ))
+        }
+        func inlineText(_ presentation: SpeakerTranscriptPresentation) -> [String] {
+            presentation.inlineUncertainRanges.map { (presentation.text as NSString).substring(with: $0) }
+        }
+        let text = "First part. Yeah. Second part."
+        // A quick interjection the speaker talks straight through.
+        let through = try present(text, [
+            .init(length: 11, start: 0, speaker: 1), .init(length: 6, start: 5, speaker: nil),
+            .init(length: 13, start: 6.5, speaker: 1)
+        ])
+        #expect(through.text == "S1\nFirst part. Yeah. Second part.")
+        #expect(inlineText(through) == [" Yeah."])
+        #expect(through.editableHeadings.count == 1)
+        // The speaker stops for it.
+        let stopped = try present(text, [
+            .init(length: 11, start: 0, speaker: 1), .init(length: 6, start: 5, speaker: nil),
+            .init(length: 13, start: 8.5, speaker: 1)
+        ])
+        #expect(stopped.headings.count == 3)
+        #expect(stopped.inlineUncertainRanges.isEmpty)
+        // At a change of speaker no pause rule applies.
+        let change = try present(text, [
+            .init(length: 11, start: 0, speaker: 1), .init(length: 6, start: 5, speaker: nil),
+            .init(length: 13, start: 20, speaker: 2)
+        ])
+        #expect(change.text == "S1\nFirst part. Yeah.\n\nS2\n Second part.")
+        #expect(inlineText(change) == [" Yeah."])
+
+        let long = "First part. One two three four five six seven. Second part."
+        let longStretch = try present(long, [
+            .init(length: 11, start: 0, speaker: 1), .init(length: 35, start: 5, speaker: nil),
+            .init(length: 13, start: 6, speaker: 1)
+        ])
+        #expect(longStretch.headings.count == 3)
+        // Nothing comes before the first stretch to join.
+        let opening = try present("Yeah. Second part.", [
+            .init(length: 5, start: 0, speaker: nil), .init(length: 13, start: 1, speaker: 1)
+        ])
+        #expect(opening.headings.count == 2)
+        #expect(opening.inlineUncertainRanges.isEmpty)
+    }
+
+    @Test func spokenWordCountTreatsTwoIdeographsAsOneWord() {
+        #expect(SpeakerTranscriptPresentation.spokenWordCount("Oh, that's good. 15 minutes!") == 5)
+        #expect(SpeakerTranscriptPresentation.spokenWordCount("好的，没问题。") == 2.5)
+        #expect(SpeakerTranscriptPresentation.spokenWordCount("OK 好的") == 2)
+    }
+
     @Test func uncertainUnalignedSentenceKeepsItsEstimatedPlaybackTarget() throws {
         let text = "One. Two. Three."
         let speakers = SpeakerTranscript(audioPath: "a", units: [

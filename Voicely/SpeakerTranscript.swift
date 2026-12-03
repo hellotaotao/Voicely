@@ -197,7 +197,8 @@ enum SpeakerTranscriptBuilder {
                    NSLocationInRange(sentence.range.location, orderedWholeSpans[wholeSpanCursor].range) {
                     let span = orderedWholeSpans[wholeSpanCursor]
                     append(length: sentence.range.length, time: max(span.start, sentence.start),
-                           speaker: index.dominantSpeaker(start: span.start, end: span.end))
+                           speaker: index.speaker(start: span.start, end: span.end,
+                                                  minimumSeconds: SpeakerOverlapIndex.minimumStretchSeconds))
                 } else {
                     append(length: sentence.range.length, time: nil, speaker: nil)
                 }
@@ -205,7 +206,9 @@ enum SpeakerTranscriptBuilder {
             }
 
             if contentLength >= 8, stop - start > 2 {
-                let speakers = words.map { index.speaker(start: $0.start, end: $0.end) }
+                let speakers = words.map {
+                    index.speaker(start: $0.start, end: $0.end, minimumSeconds: SpeakerOverlapIndex.minimumWordSeconds)
+                }
                 if Set(speakers.compactMap { $0 }).count > 1 {
                     // Split only on aligned word boundaries, never guessed character positions.
                     var location = sentence.range.location
@@ -225,7 +228,9 @@ enum SpeakerTranscriptBuilder {
             }
 
             let covered = coversText(sentence.range, with: words[...], in: source)
-            let speaker = covered ? index.speaker(start: start, end: stop) : nil
+            let speaker = covered
+                ? index.speaker(start: start, end: stop, minimumSeconds: SpeakerOverlapIndex.minimumStretchSeconds)
+                : nil
             append(length: sentence.range.length, time: start, end: stop,
                    speaker: speaker,
                    canBridge: speaker == nil && covered && contentLength <= 12 && stop - start <= 1
@@ -280,18 +285,21 @@ private struct SpeakerOverlapIndex {
         }
     }
 
-    func speaker(start: TimeInterval, end: TimeInterval) -> Int? {
-        let (best, total) = overlap(start: start, end: end)
-        guard let best, best.seconds >= 0.55 * total, best.seconds >= 0.55 * (end - start) else { return nil }
-        return best.speaker
-    }
+    /// The shortest speech that names a single word's speaker.
+    static let minimumWordSeconds: TimeInterval = 0.02
+    /// The shortest speech that names the speaker of a sentence or a whole slice.
+    static let minimumStretchSeconds: TimeInterval = 0.3
 
-    /// The speaker who holds most of the speech in a whole slice. Unlike
-    /// `speaker`, the speech need not fill the stretch: a slice of one turn
-    /// also holds that speaker's pauses.
-    func dominantSpeaker(start: TimeInterval, end: TimeInterval) -> Int? {
+    /// The speaker who holds most of the speech heard in a stretch, with
+    /// either `minimumSeconds` of it or most of the stretch. The speech need
+    /// not fill a long stretch: pauses and far-field speech the model misses
+    /// would otherwise leave many English sentences uncertain. A short one
+    /// heard in full still counts. Overlapping talk with no clear majority
+    /// stays uncertain.
+    func speaker(start: TimeInterval, end: TimeInterval, minimumSeconds: TimeInterval) -> Int? {
         let (best, total) = overlap(start: start, end: end)
-        guard let best, best.seconds >= 0.55 * total, best.seconds >= 0.3 else { return nil }
+        guard let best, best.seconds >= 0.55 * total,
+              best.seconds >= min(minimumSeconds, 0.55 * (end - start)) else { return nil }
         return best.speaker
     }
 

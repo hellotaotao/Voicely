@@ -53,10 +53,33 @@ struct SpeakerTranscriptTests {
 
     @Test func cannotDoubleCountDuplicateSegmentsOrAssignFromTinyOverlap() {
         let text = "Unclear."
+        // 0.2 s of speech once merged; counted twice it would reach the 0.3 s minimum.
         #expect(SpeakerTranscriptBuilder.make(
             text: text, spans: spans(text), audioPath: "a", tokens: [token(0, 7, 0, 1)],
-            segments: [segment(0, 0, 0.4), segment(0, 0.1, 0.4)]
+            segments: [segment(0, 0, 0.2), segment(0, 0.1, 0.2)]
         ) == nil)
+    }
+
+    @Test func sentenceGoesToItsOnlyVoiceEvenWhenPausesFillMostOfIt() throws {
+        let text = "We should ship it next week."
+        let payload = try #require(SpeakerTranscriptBuilder.make(
+            text: text, spans: spans(text), audioPath: "a", tokens: [token(0, 27, 0, 4)],
+            // 1.5 s heard in a 4 s sentence: far-field speech the model partly misses.
+            segments: [segment(2, 0.2, 1.2), segment(2, 2.5, 3.0)]
+        ))
+        #expect(payload.units.map(\.speaker) == [1])
+    }
+
+    @Test func splitsLongSentenceWhenEachWordIsOnlyPartlyHeard() throws {
+        let text = "Welcome everyone please continue."
+        let payload = try #require(SpeakerTranscriptBuilder.make(
+            text: text, spans: spans(text), audioPath: "a",
+            tokens: [token(0, 7, 0, 0.8), token(8, 8, 0.9, 1.8),
+                     token(17, 6, 2.0, 2.6), token(24, 8, 2.7, 3.3)],
+            segments: [segment(3, 0.1, 0.3), segment(3, 1.0, 1.3), segment(5, 2.1, 2.3), segment(5, 2.8, 3.0)]
+        ))
+        #expect(payload.units.map(\.speaker) == [1, 2])
+        #expect(payload.units.map(\.length) == [17, 16])
     }
 
     @Test func assignsShortUtterancesOnlyWhenAudioContinuesIntoTheNextTurn() throws {

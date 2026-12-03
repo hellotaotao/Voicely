@@ -3270,6 +3270,29 @@
         }
       }
     },
+    "Uncertain": {
+      "comment": "Small tag before a few words in a speaker's paragraph when it is unclear who said them.",
+      "localizations": {
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不確定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不确定"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不確定"
+          }
+        }
+      }
+    },
     "Uncertain speaker": {
       "localizations": {
         "zh-HK": {

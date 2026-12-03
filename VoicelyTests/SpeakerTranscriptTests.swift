@@ -170,10 +170,11 @@ struct SpeakerTranscriptTests {
         #expect(presentation.playbackUnits.map(\.start) == [1, 3])
     }
 
-    @Test func shortUncertainStretchJoinsTheTurnBeforeItInALighterColor() throws {
+    @Test func shortUncertainStretchJoinsTheTurnBeforeItBehindATag() throws {
         func present(_ text: String, _ units: [SpeakerTranscript.Unit]) throws -> SpeakerTranscriptPresentation {
             try #require(SpeakerTranscriptPresentation(
-                text: text, speakers: SpeakerTranscript(audioPath: "a", units: units), label: { "S\($0 ?? 0)" }
+                text: text, speakers: SpeakerTranscript(audioPath: "a", units: units), label: { "S\($0 ?? 0)" },
+                uncertainTag: "?"
             ))
         }
         func inlineText(_ presentation: SpeakerTranscriptPresentation) -> [String] {
@@ -185,9 +186,18 @@ struct SpeakerTranscriptTests {
             .init(length: 11, start: 0, speaker: 1), .init(length: 6, start: 5, speaker: nil),
             .init(length: 13, start: 6.5, speaker: 1)
         ])
-        #expect(through.text == "S1\nFirst part. Yeah. Second part.")
-        #expect(inlineText(through) == [" Yeah."])
+        #expect(through.text == "S1\nFirst part. \u{2009}?\u{2009} Yeah. Second part.")
+        #expect(through.shareText == "S1\nFirst part. Yeah. Second part.")
+        #expect(inlineText(through) == ["Yeah."])
+        #expect(through.inlineUncertainTags.map { (through.text as NSString).substring(with: $0) } == ["\u{2009}?\u{2009}"])
         #expect(through.editableHeadings.count == 1)
+        // Search and playback still land on the words, not on the tag.
+        let yeah = through.displayRange(for: (text as NSString).range(of: "Yeah"))
+        #expect((through.text as NSString).substring(with: yeah) == "Yeah")
+        let second = through.displayRange(for: (text as NSString).range(of: "Second"))
+        #expect((through.text as NSString).substring(with: second) == "Second")
+        #expect(through.playbackUnits.map { (through.text as NSString).substring(with: $0.range) }
+                == ["First part.", "Yeah.", " Second part."])
         // The speaker stops for it.
         let stopped = try present(text, [
             .init(length: 11, start: 0, speaker: 1), .init(length: 6, start: 5, speaker: nil),
@@ -200,8 +210,9 @@ struct SpeakerTranscriptTests {
             .init(length: 11, start: 0, speaker: 1), .init(length: 6, start: 5, speaker: nil),
             .init(length: 13, start: 20, speaker: 2)
         ])
-        #expect(change.text == "S1\nFirst part. Yeah.\n\nS2\n Second part.")
-        #expect(inlineText(change) == [" Yeah."])
+        #expect(change.text == "S1\nFirst part. \u{2009}?\u{2009} Yeah.\n\nS2\n Second part.")
+        #expect(change.shareText == "S1\nFirst part. Yeah.\n\nS2\n Second part.")
+        #expect(inlineText(change) == ["Yeah."])
 
         let long = "First part. One two three four five six seven. Second part."
         let longStretch = try present(long, [
@@ -236,7 +247,7 @@ struct SpeakerTranscriptTests {
         #expect(presentation.playbackUnits.count == 3)
         let estimated = presentation.playbackUnits[1].start
         #expect(estimated > 1 && estimated < 2)
-        #expect((presentation.text as NSString).substring(with: presentation.playbackUnits[1].range) == " Two.")
+        #expect((presentation.text as NSString).substring(with: presentation.playbackUnits[1].range) == "Two.")
     }
 
     @Test @MainActor func storedLabelsRequireMatchingAudioAndTextAndDowngradeGracefully() throws {

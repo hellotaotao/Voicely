@@ -351,24 +351,28 @@ struct SpeakerTranscriptPresentation: Equatable {
         let speakerID: Int
     }
 
-    /// A short stretch nobody could be sure of is shown in a lighter color at
-    /// the end of the turn before it instead of under its own heading: a few
-    /// words at a change of speaker, or a quick interjection the speaker talks
-    /// straight through. A longer one, or one the speaker stops for, keeps its
-    /// own "uncertain speaker" heading.
+    /// A short stretch nobody could be sure of is shown at the end of the turn
+    /// before it, behind a small "uncertain" tag, instead of under its own
+    /// heading: a few words at a change of speaker, or a quick interjection
+    /// the speaker talks straight through. A longer one, or one the speaker
+    /// stops for, keeps its own "uncertain speaker" heading.
     static let inlineUncertainMaximumWords = 6.0
     static let inlineUncertainMaximumPause: TimeInterval = 3
 
     let text: String
+    /// The same text without the on-screen tags, for copying and sharing.
+    let shareText: String
     let headings: [NSRange]
     let editableHeadings: [EditableHeading]
     /// Display ranges of uncertain text shown inside another speaker's turn.
     let inlineUncertainRanges: [NSRange]
+    /// Display ranges of the tags placed before that text.
+    let inlineUncertainTags: [NSRange]
     let playbackUnits: [TranscriptUnit]
     private let pieces: [Piece]
 
     init?(text: String, speakers: SpeakerTranscript, fallbackSpans: [TranscriptSpan] = [],
-          label: (Int?) -> String) {
+          label: (Int?) -> String, uncertainTag: String = String(localized: "Uncertain")) {
         guard speakers.fits(text: text) else { return nil }
         let source = text as NSString
         let estimatedUnits = TranscriptTimeline.units(text: text, spans: fallbackSpans)
@@ -381,9 +385,11 @@ struct SpeakerTranscriptPresentation: Equatable {
         let inline = Self.inlineUncertainUnits(in: speakers.units, source: source)
         var anchorIndex = 0
         var rendered = ""
+        var shared = ""
         var headingRanges: [NSRange] = []
         var editable: [EditableHeading] = []
         var inlineRanges: [NSRange] = []
+        var tagRanges: [NSRange] = []
         var playback: [TranscriptUnit] = []
         var pieces: [Piece] = []
         var offset = 0
@@ -402,20 +408,40 @@ struct SpeakerTranscriptPresentation: Equatable {
                 }
                 let inserted = separator + name + "\n"
                 rendered.append(inserted)
+                shared.append(inserted)
                 displayedOffset += inserted.utf16.count
             }
 
-            let range = NSRange(location: offset, length: unit.length)
-            let displayed = NSRange(location: displayedOffset, length: unit.length)
+            var range = NSRange(location: offset, length: unit.length)
+            var startsPiece = firstInTurn
+            if inline[index], index == 0 || !inline[index - 1],
+               !source.substring(with: range).allSatisfy(\.isWhitespace) {
+                // Leading spaces stay with the turn; the tag goes right before the words.
+                let lead = source.substring(with: range).prefix { $0.isWhitespace }.utf16.count
+                let space = NSRange(location: offset, length: lead)
+                rendered.append(source.substring(with: space))
+                shared.append(source.substring(with: space))
+                pieces[pieces.count - 1].source.length += lead
+                pieces[pieces.count - 1].display.length += lead
+                displayedOffset += lead
+                let tag = "\u{2009}" + uncertainTag + "\u{2009}"
+                tagRanges.append(NSRange(location: displayedOffset, length: tag.utf16.count))
+                rendered.append(tag + " ")
+                displayedOffset += tag.utf16.count + 1
+                range = NSRange(location: offset + lead, length: unit.length - lead)
+                startsPiece = true
+            }
+            let displayed = NSRange(location: displayedOffset, length: range.length)
             rendered.append(source.substring(with: range))
-            if inline[index], unit.length > 0 {
+            shared.append(source.substring(with: range))
+            if inline[index], range.length > 0 {
                 if let last = inlineRanges.last, NSMaxRange(last) == displayed.location {
                     inlineRanges[inlineRanges.count - 1].length += displayed.length
                 } else {
                     inlineRanges.append(displayed)
                 }
             }
-            if !firstInTurn {
+            if !startsPiece {
                 pieces[pieces.count - 1].source.length += unit.length
                 pieces[pieces.count - 1].display.length += unit.length
             } else {
@@ -441,12 +467,14 @@ struct SpeakerTranscriptPresentation: Equatable {
             }
             previousSpeaker = speaker
             offset += unit.length
-            displayedOffset += unit.length
+            displayedOffset += range.length
         }
         self.text = rendered
+        shareText = shared
         headings = headingRanges
         editableHeadings = editable
         inlineUncertainRanges = inlineRanges
+        inlineUncertainTags = tagRanges
         playbackUnits = playback
         self.pieces = pieces
     }

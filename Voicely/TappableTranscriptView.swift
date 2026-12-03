@@ -263,7 +263,17 @@ struct TappableTranscriptView: UIViewRepresentable {
                 UIFont(descriptor: $0, size: caption.pointSize)
             } ?? caption
             for range in speakerPresentation?.inlineUncertainRanges ?? [] {
-                formatted.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: range)
+                formatted.addAttribute(.foregroundColor, value: UIColor.systemOrange, range: range)
+            }
+            let tagFont = UIFont.preferredFont(forTextStyle: .caption1)
+            for range in speakerPresentation?.inlineUncertainTags ?? [] {
+                formatted.addAttributes([
+                    .font: tagFont,
+                    .foregroundColor: UIColor.systemOrange,
+                    .backgroundColor: UIColor.systemOrange.withAlphaComponent(0.18),
+                    // Centers the smaller tag on the body text line.
+                    .baselineOffset: (UIFont.preferredFont(forTextStyle: .body).capHeight - tagFont.capHeight) / 2
+                ], range: range)
             }
             for heading in speakerPresentation?.headings ?? [] {
                 formatted.addAttributes([.font: headingFont, .foregroundColor: UIColor.secondaryLabel], range: heading)

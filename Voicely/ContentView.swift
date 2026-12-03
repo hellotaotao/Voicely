@@ -2149,7 +2149,7 @@ struct VoiceNoteDetailView: View {
         return cached.spans
     }
 
-    private var transcriptForSharing: String { speakerPresentation?.text ?? note.displayTranscription }
+    private var transcriptForSharing: String { speakerPresentation?.shareText ?? note.displayTranscription }
 
     private var canEditSpeakerNames: Bool {
         !isEditing && !isTranscribingHere && !isAwaitingTranscription && !isRemoteTranscribing

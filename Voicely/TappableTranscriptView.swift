@@ -36,6 +36,11 @@ struct TappableTranscriptView: UIViewRepresentable {
     var searchJump = 0
     var onBeginSpeakerRename: ((Int) -> SpeakerRenameSession?)?
     var onSpeakerRenameError: ((Error) -> Void)?
+    /// Text a pending trim would remove, struck through. A display range.
+    var trimmedRange: NSRange?
+    /// Set while choosing where to trim: a tap reports the estimated start
+    /// of the sentence under it instead of seeking.
+    var onPickTrimTime: ((TimeInterval) -> Void)?
     var onSeek: (TimeInterval) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onSeek: onSeek) }
@@ -70,8 +75,10 @@ struct TappableTranscriptView: UIViewRepresentable {
         context.coordinator.onSeek = onSeek
         context.coordinator.onBeginSpeakerRename = onBeginSpeakerRename
         context.coordinator.onSpeakerRenameError = onSpeakerRenameError
+        context.coordinator.onPickTrimTime = onPickTrimTime
         context.coordinator.apply(text: text, spans: spans, speakerPresentation: speakerPresentation,
-                                  currentTime: currentTime, followsPlayback: followsPlayback)
+                                  trimmedRange: trimmedRange, currentTime: currentTime,
+                                  followsPlayback: followsPlayback)
         context.coordinator.applySearch(ranges: searchRanges, current: currentSearchIndex, jump: searchJump)
     }
 
@@ -92,10 +99,12 @@ struct TappableTranscriptView: UIViewRepresentable {
         var onSeek: (TimeInterval) -> Void
         var onBeginSpeakerRename: ((Int) -> SpeakerRenameSession?)?
         var onSpeakerRenameError: ((Error) -> Void)?
+        var onPickTrimTime: ((TimeInterval) -> Void)?
 
         private var builtText = ""
         private var builtSpans: [TranscriptSpan] = []
         private var builtSpeakers: SpeakerTranscriptPresentation?
+        private var builtTrim: NSRange?
         private var units: [TranscriptUnit] = []
         private var measured: (width: CGFloat, height: CGFloat)?
         private var highlightedIndex: Int?
@@ -142,15 +151,16 @@ struct TappableTranscriptView: UIViewRepresentable {
         /// Rebuilds the text only when the transcript changes; otherwise only
         /// moves the highlight. Runs about ten times a second during playback.
         func apply(text: String, spans: [TranscriptSpan], speakerPresentation: SpeakerTranscriptPresentation?,
-                   currentTime: TimeInterval?, followsPlayback: Bool) {
+                   trimmedRange: NSRange?, currentTime: TimeInterval?, followsPlayback: Bool) {
             guard let textView else { return }
             let displayText = speakerPresentation?.text ?? text
             let canRename = onBeginSpeakerRename != nil && speakerPresentation?.editableHeadings.isEmpty == false
             if displayText != builtText || spans != builtSpans || speakerPresentation != builtSpeakers
-                || canRename != renameEnabled {
+                || canRename != renameEnabled || trimmedRange != builtTrim {
                 cancelSpeakerRename()
                 renameEnabled = canRename
-                rebuild(text: displayText, spans: spans, speakerPresentation: speakerPresentation, in: textView)
+                rebuild(text: displayText, spans: spans, speakerPresentation: speakerPresentation,
+                        trimmedRange: trimmedRange, in: textView)
             }
             let scrubbingEnded = followsPlayback && !self.followsPlayback
             self.followsPlayback = followsPlayback
@@ -249,8 +259,8 @@ struct TappableTranscriptView: UIViewRepresentable {
             return fitted.height
         }
 
-        private func rebuild(text: String, spans: [TranscriptSpan],
-                             speakerPresentation: SpeakerTranscriptPresentation?, in textView: UITextView) {
+        private func rebuild(text: String, spans: [TranscriptSpan], speakerPresentation: SpeakerTranscriptPresentation?,
+                             trimmedRange: NSRange?, in textView: UITextView) {
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = 6
             let formatted = NSMutableAttributedString(string: text, attributes: [
@@ -294,12 +304,20 @@ struct TappableTranscriptView: UIViewRepresentable {
                     formatted.addAttribute(.paragraphStyle, value: headingParagraph, range: range)
                 }
             }
+            if let trimmedRange, trimmedRange.length > 0, NSMaxRange(trimmedRange) <= formatted.length {
+                formatted.addAttributes([
+                    .foregroundColor: UIColor.tertiaryLabel,
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                    .strikethroughColor: UIColor.systemRed.withAlphaComponent(0.6)
+                ], range: trimmedRange)
+            }
             textView.attributedText = formatted
             // New text leaves the caret at its end, and the page would scroll there.
             textView.selectedRange = NSRange(location: 0, length: 0)
             builtText = text
             builtSpans = spans
             builtSpeakers = speakerPresentation
+            builtTrim = trimmedRange
             measured = nil
             units = speakerPresentation?.playbackUnits ?? TranscriptTimeline.units(text: text, spans: spans)
             highlightedIndex = nil
@@ -503,6 +521,10 @@ struct TappableTranscriptView: UIViewRepresentable {
             guard point.y <= lineRect.maxY else { return }
             let location = layoutManager.characterIndexForGlyph(at: glyphIndex)
             guard let index = TranscriptTimeline.unitIndex(containing: location, in: units) else { return }
+            if let onPickTrimTime {
+                onPickTrimTime(units[index].start)
+                return
+            }
             let seekTime = TranscriptTimeline.seekTime(for: units[index])
             tappedIndex = index
             tapSeekTime = seekTime

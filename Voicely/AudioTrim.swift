@@ -1,0 +1,379 @@
+import AVFoundation
+import Foundation
+
+/// Where the end of a recording can be cut: after the text of the first
+/// `keptSpans` spans, with the audio ending at `time`.
+///
+/// Cuts sit only on the boundaries between spans. Each span is a slice the
+/// audio was cut into at a pause, so the text on either side of a boundary is
+/// known to belong to that side; a cut inside a slice could only guess which
+/// words to keep (estimated sentence times are off by up to 9 s).
+struct TranscriptTrimCut: Equatable, Sendable {
+    var keptSpans: Int
+    var time: TimeInterval
+}
+
+/// The transcript, timeline and speaker labels that remain after a cut.
+struct TranscriptTrimResult: Equatable, Sendable {
+    var text: String
+    var spans: [TranscriptSpan]
+    var speakers: SpeakerTranscript?
+}
+
+enum TranscriptTrim {
+    /// Less than this left after the cut is not worth a new audio file.
+    static let minimumRemoved: TimeInterval = 1
+
+    /// Every cut that removes some audio, earliest first. The audio ends where
+    /// the kept text ends, so silence between the last kept slice and the next
+    /// one goes too; the last cut removes only audio after the last words.
+    static func cuts(spans: [TranscriptSpan], duration: TimeInterval) -> [TranscriptTrimCut] {
+        guard !spans.isEmpty, duration.isFinite, duration > 0 else { return [] }
+        var cuts: [TranscriptTrimCut] = []
+        var keptEnd: TimeInterval = 0
+        for kept in 1...spans.count {
+            keptEnd = max(keptEnd, spans[kept - 1].end)
+            let time = kept < spans.count ? min(keptEnd, spans[kept].start) : keptEnd
+            guard time > 0, duration - time >= minimumRemoved else { continue }
+            cuts.append(TranscriptTrimCut(keptSpans: kept, time: time))
+        }
+        return cuts
+    }
+
+    /// The cut whose removed part starts closest to `time`: tapping a
+    /// sentence, or the playhead, picks the nearest slice boundary.
+    static func nearestCut(to time: TimeInterval, in cuts: [TranscriptTrimCut],
+                           spans: [TranscriptSpan]) -> TranscriptTrimCut? {
+        cuts.min { removalStart(of: $0, spans: spans, to: time) < removalStart(of: $1, spans: spans, to: time) }
+    }
+
+    private static func removalStart(of cut: TranscriptTrimCut, spans: [TranscriptSpan],
+                                     to time: TimeInterval) -> TimeInterval {
+        let start = cut.keptSpans < spans.count ? spans[cut.keptSpans].start : cut.time
+        return abs(start - time)
+    }
+
+    /// The cut that removes only audio after the last words, if any.
+    static func afterLastWords(in cuts: [TranscriptTrimCut], spans: [TranscriptSpan]) -> TranscriptTrimCut? {
+        cuts.last.flatMap { $0.keptSpans == spans.count ? $0 : nil }
+    }
+
+    /// UTF-16 length of the text the cut keeps, before the line break that
+    /// joined it to the removed text is dropped.
+    static func keptLength(of cut: TranscriptTrimCut, spans: [TranscriptSpan]) -> Int {
+        spans.prefix(cut.keptSpans).reduce(0) { $0 + $1.length }
+    }
+
+    static func apply(_ cut: TranscriptTrimCut, text: String, spans: [TranscriptSpan],
+                      speakers: SpeakerTranscript?, audioPath: String) -> TranscriptTrimResult? {
+        guard TranscriptTimeline.fits(spans, text), (1...spans.count).contains(cut.keptSpans) else { return nil }
+        let source = text as NSString
+        var length = keptLength(of: cut, spans: spans)
+        if length < source.length {
+            // The line break joining the slices belongs to the kept span.
+            while length > 0, let scalar = UnicodeScalar(source.character(at: length - 1)),
+                  CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                length -= 1
+            }
+        }
+        guard length > 0 else { return nil }
+        let kept = source.substring(to: length)
+        let keptSpans = truncated(spans, to: length)
+        guard TranscriptTimeline.fits(keptSpans, kept) else { return nil }
+        var keptSpeakers = speakers.map { speakers -> SpeakerTranscript in
+            var copy = speakers
+            copy.audioPath = audioPath
+            copy.units = truncated(speakers.units, to: length)
+            return copy
+        }
+        if keptSpeakers?.fits(text: kept, audioPath: audioPath) != true { keptSpeakers = nil }
+        return TranscriptTrimResult(text: kept, spans: keptSpans, speakers: keptSpeakers)
+    }
+
+    private static func truncated(_ spans: [TranscriptSpan], to length: Int) -> [TranscriptSpan] {
+        var result: [TranscriptSpan] = []
+        var offset = 0
+        for var span in spans where offset < length {
+            let remaining = length - offset
+            offset += span.length
+            if span.length > remaining {
+                span.length = remaining
+                if let words = span.wordTimings?.filter({ $0.offset + $0.length <= remaining }) {
+                    span.wordTimings = words.isEmpty ? nil : words
+                }
+            }
+            result.append(span)
+        }
+        return result
+    }
+
+    private static func truncated(_ units: [SpeakerTranscript.Unit], to length: Int) -> [SpeakerTranscript.Unit] {
+        var result: [SpeakerTranscript.Unit] = []
+        var offset = 0
+        for var unit in units where offset < length {
+            unit.length = min(unit.length, length - offset)
+            offset += unit.length
+            result.append(unit)
+        }
+        return result
+    }
+}
+
+// MARK: - Audio
+
+enum AudioTrimExport {
+    enum ExportError: LocalizedError {
+        case failed
+
+        var errorDescription: String? {
+            String(localized: "The trimmed audio could not be saved.")
+        }
+    }
+
+    /// Writes the first `duration` seconds of `source` to `destination` and
+    /// returns the length written. AAC packets are copied as they are when
+    /// possible, which takes a moment even for hours of audio.
+    nonisolated static func writePrefix(of source: URL, to destination: URL,
+                                        duration: TimeInterval) async throws -> TimeInterval {
+        let asset = AVURLAsset(url: source)
+        let range = CMTimeRange(start: .zero, duration: CMTime(seconds: duration, preferredTimescale: 16_000))
+        for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetAppleM4A] {
+            try? FileManager.default.removeItem(at: destination)
+            guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { continue }
+            session.timeRange = range
+            do {
+                try await session.export(to: destination, as: .m4a)
+                let written = try await AVURLAsset(url: destination).load(.duration).seconds
+                // Accept a packet or so of slack either way.
+                if written.isFinite, written > 0, abs(written - duration) < 0.5 { return written }
+                debugLog("⚠️ [AudioTrim] \(preset) wrote \(written) s of \(duration) s")
+            } catch {
+                debugLog("⚠️ [AudioTrim] \(preset) export failed: \(error)")
+            }
+        }
+        try? FileManager.default.removeItem(at: destination)
+        throw ExportError.failed
+    }
+}
+
+// MARK: - Undo
+
+/// What a note was before its end was trimmed. The removed audio stays in its
+/// original file for `retention`, so the trim can be undone on this device.
+struct AudioTrimRecord: Codable, Equatable, Sendable {
+    var noteID: UUID
+    var originalAudioPath: String
+    var originalDuration: TimeInterval
+    var originalTranscription: String
+    var originalTimeline: Data?
+    /// The note's audio after the trim; undo is offered only while the note
+    /// still plays this file.
+    var trimmedAudioPath: String
+    var trimmedAt: Date
+
+    static let retention: TimeInterval = 7 * 24 * 60 * 60
+
+    var expiresAt: Date { trimmedAt.addingTimeInterval(Self.retention) }
+}
+
+/// One record per note, in Application Support: the undo is local to the
+/// device that trimmed, and nothing new goes into the synced store.
+struct AudioTrimArchive {
+    let directory: URL
+
+    init(directory: URL = AudioTrimArchive.defaultDirectory) {
+        self.directory = directory
+    }
+
+    static var defaultDirectory: URL {
+        // Demo runs and tests never write next to the user's data.
+        let root = AppRuntime.isIsolatedFromUserData
+            ? FileManager.default.temporaryDirectory
+            : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return root.appendingPathComponent("AudioTrims", isDirectory: true)
+    }
+
+    private func url(for noteID: UUID) -> URL {
+        directory.appendingPathComponent("\(noteID.uuidString).json")
+    }
+
+    func record(for noteID: UUID) -> AudioTrimRecord? {
+        guard let data = try? Data(contentsOf: url(for: noteID)) else { return nil }
+        return try? JSONDecoder().decode(AudioTrimRecord.self, from: data)
+    }
+
+    func save(_ record: AudioTrimRecord) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(record).write(to: url(for: record.noteID), options: .atomic)
+    }
+
+    func remove(for noteID: UUID) {
+        try? FileManager.default.removeItem(at: url(for: noteID))
+    }
+
+    func allRecords() -> [AudioTrimRecord] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return urls.compactMap { url in
+            guard url.pathExtension == "json", let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode(AudioTrimRecord.self, from: data)
+        }
+    }
+
+    /// Records past their retention, and the original audio each one may now
+    /// delete: none that a note still plays.
+    func expired(at now: Date, audioInUse: Set<String>) -> [(record: AudioTrimRecord, deletesAudio: Bool)] {
+        allRecords().filter { $0.expiresAt <= now }.map { ($0, !audioInUse.contains($0.originalAudioPath)) }
+    }
+}
+
+// MARK: - Applying to a note
+
+extension VoiceNote {
+    /// Points the note at its trimmed audio, with the text, timeline and
+    /// speaker labels that remain bound to that file.
+    func applyTrim(_ result: TranscriptTrimResult, audioPath: String, duration: TimeInterval) {
+        audioFilePath = audioPath
+        self.duration = duration
+        setTranscript(result.text, spans: result.spans)
+        if let speakers = result.speakers { setSpeakerTranscript(speakers) }
+    }
+
+    /// Puts back exactly what the note held before it was trimmed.
+    func restore(from record: AudioTrimRecord) {
+        audioFilePath = record.originalAudioPath
+        duration = record.originalDuration
+        transcription = record.originalTranscription
+        transcriptSpansData = record.originalTimeline
+    }
+}
+
+enum AudioTrimError: LocalizedError, Equatable {
+    case audioUnavailable
+    case changed
+    case couldNotSave
+    case originalMissing
+
+    var errorDescription: String? {
+        switch self {
+        case .audioUnavailable:
+            String(localized: "The audio is not on this device yet. Try again once it has downloaded.")
+        case .changed:
+            String(localized: "The note changed while it was being trimmed. Nothing was trimmed.")
+        case .couldNotSave:
+            String(localized: "The trimmed note could not be saved. Nothing was trimmed.")
+        case .originalMissing:
+            String(localized: "The removed audio is no longer on this device, so the trim cannot be undone.")
+        }
+    }
+}
+
+@MainActor
+enum AudioTrimmer {
+    /// Trims the note's recording and transcript at `cut`. The original audio
+    /// file is kept for undo; a second trim keeps the first original, so undo
+    /// always returns the whole recording.
+    static func trim(_ note: VoiceNote, at cut: TranscriptTrimCut,
+                     storage: CloudStorageManager = .shared,
+                     archive: AudioTrimArchive = AudioTrimArchive(),
+                     now: Date = Date()) async throws {
+        let audioPath = note.audioFilePath
+        let text = note.transcription
+        let timeline = note.transcriptSpansData
+        let duration = note.duration
+        let speakers = note.speakerTranscript
+        guard let context = note.modelContext, !audioPath.isEmpty, let spans = note.transcriptSpans,
+              TranscriptTrim.apply(cut, text: text, spans: spans, speakers: nil, audioPath: audioPath) != nil else {
+            throw AudioTrimError.changed
+        }
+        guard let source = await storage.prepareFileForReading(at: audioPath) else {
+            throw AudioTrimError.audioUnavailable
+        }
+        // Demo notes play files outside the audio folder; keep their trims out of it too.
+        let isolated = AppRuntime.isIsolatedFromUserData
+        let destination = isolated
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("trimmed_\(UUID().uuidString).m4a")
+            : storage.generateAudioFilename()
+        let written = try await AudioTrimExport.writePrefix(of: source, to: destination, duration: cut.time)
+        let newPath = isolated ? destination.path : destination.lastPathComponent
+
+        guard !note.isDeleted, note.audioFilePath == audioPath, note.transcription == text,
+              note.transcriptSpansData == timeline,
+              let result = TranscriptTrim.apply(cut, text: text, spans: spans, speakers: speakers,
+                                                audioPath: newPath) else {
+            try? FileManager.default.removeItem(at: destination)
+            throw AudioTrimError.changed
+        }
+        note.applyTrim(result, audioPath: newPath, duration: written)
+        do {
+            try context.save()
+        } catch {
+            note.audioFilePath = audioPath
+            note.duration = duration
+            note.transcription = text
+            note.transcriptSpansData = timeline
+            try? FileManager.default.removeItem(at: destination)
+            throw AudioTrimError.couldNotSave
+        }
+
+        // An earlier trim of the same note keeps its original; the audio in
+        // between is no longer needed by anything.
+        let earlier = archive.record(for: note.id).flatMap { $0.trimmedAudioPath == audioPath ? $0 : nil }
+        var record = earlier ?? AudioTrimRecord(
+            noteID: note.id, originalAudioPath: audioPath, originalDuration: duration,
+            originalTranscription: text, originalTimeline: timeline, trimmedAudioPath: newPath, trimmedAt: now)
+        record.trimmedAudioPath = newPath
+        record.trimmedAt = now
+        do {
+            try archive.save(record)
+            if earlier != nil { _ = storage.deleteFile(at: audioPath) }
+        } catch {
+            debugLog("⚠️ [AudioTrim] Could not keep the undo record: \(error)")
+        }
+    }
+
+    /// The undo record for the audio the note plays now.
+    static func undoRecord(for note: VoiceNote, archive: AudioTrimArchive = AudioTrimArchive(),
+                           now: Date = Date()) -> AudioTrimRecord? {
+        guard let record = archive.record(for: note.id), record.trimmedAudioPath == note.audioFilePath,
+              record.expiresAt > now else { return nil }
+        return record
+    }
+
+    static func undo(_ note: VoiceNote, storage: CloudStorageManager = .shared,
+                     archive: AudioTrimArchive = AudioTrimArchive()) throws {
+        guard let record = undoRecord(for: note, archive: archive), let context = note.modelContext else {
+            throw AudioTrimError.changed
+        }
+        guard !storage.isAudioPermanentlyMissing(at: record.originalAudioPath),
+              !storage.audioIsAbsentFromDevice(at: record.originalAudioPath) else {
+            throw AudioTrimError.originalMissing
+        }
+        let trimmed = (note.audioFilePath, note.duration, note.transcription, note.transcriptSpansData)
+        note.restore(from: record)
+        do {
+            try context.save()
+        } catch {
+            (note.audioFilePath, note.duration, note.transcription, note.transcriptSpansData) = trimmed
+            throw AudioTrimError.couldNotSave
+        }
+        archive.remove(for: note.id)
+        _ = storage.deleteFile(at: record.trimmedAudioPath)
+    }
+
+    /// Deletes removed audio past its retention. Run when the library loads.
+    static func purgeExpired(audioInUse: Set<String>, storage: CloudStorageManager = .shared,
+                             archive: AudioTrimArchive = AudioTrimArchive(), now: Date = Date()) {
+        for (record, deletesAudio) in archive.expired(at: now, audioInUse: audioInUse) {
+            if deletesAudio { _ = storage.deleteFile(at: record.originalAudioPath) }
+            archive.remove(for: record.noteID)
+        }
+    }
+
+    /// A deleted note takes the audio its trim removed with it.
+    static func discard(noteID: UUID, storage: CloudStorageManager = .shared,
+                        archive: AudioTrimArchive = AudioTrimArchive()) {
+        guard let record = archive.record(for: noteID) else { return }
+        _ = storage.deleteFile(at: record.originalAudioPath)
+        archive.remove(for: noteID)
+    }
+}

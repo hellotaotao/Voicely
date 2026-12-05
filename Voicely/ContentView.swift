@@ -2015,7 +2015,7 @@ struct VoiceNoteDetailView: View {
     /// when the run finishes, so editing waits for it. An edit already open
     /// can still be finished with Done.
     private var isEditLocked: Bool {
-        !isEditing && isTranscribingHere
+        !isEditing && (isTranscribingHere || isTrimming)
     }
 
     /// Another device holds the note and nothing has come of it yet. Not offered
@@ -2144,6 +2144,8 @@ struct VoiceNoteDetailView: View {
     private struct SpeakerPlaybackTimeline {
         let input: SpeakerPresentationInput
         let spans: [TranscriptSpan]
+        /// With Parakeet's word times, which place the cuts of a trim.
+        let timedSpans: [TranscriptSpan]
     }
 
     private struct SpeakerNameEditRequest: Identifiable {
@@ -2191,8 +2193,11 @@ struct VoiceNoteDetailView: View {
     private func refreshSpeakerPresentation(input: SpeakerPresentationInput) {
         // Playback updates continuously; do not decode a note's word timing
         // payload every time the playback cursor moves.
-        let spans = note.transcriptSpans?.map { $0.withoutWordTimings() }
-        speakerPlaybackTimeline = spans.map { SpeakerPlaybackTimeline(input: input, spans: $0) }
+        let timedSpans = note.transcriptSpans
+        let spans = timedSpans?.map { $0.withoutWordTimings() }
+        speakerPlaybackTimeline = timedSpans.map {
+            SpeakerPlaybackTimeline(input: input, spans: $0.map { $0.withoutWordTimings() }, timedSpans: $0)
+        }
         speakerPresentation = note.speakerTranscript.flatMap {
             SpeakerTranscriptPresentation(text: note.displayTranscription, speakers: $0,
                                           fallbackSpans: spans ?? [], label: $0.displayName(for:))
@@ -2245,8 +2250,13 @@ struct VoiceNoteDetailView: View {
         note.knownDuration ?? AudioDurationMetadata.known(audioPlayer.duration) ?? 0
     }
 
+    private var trimSpans: [TranscriptSpan]? {
+        guard let cached = speakerPlaybackTimeline, cached.input == speakerPresentationInput else { return nil }
+        return cached.timedSpans
+    }
+
     private var trimCuts: [TranscriptTrimCut] {
-        guard let spans = speakerPlaybackSpans else { return [] }
+        guard let spans = trimSpans else { return [] }
         return TranscriptTrim.cuts(spans: spans, duration: trimDuration)
     }
 
@@ -2264,12 +2274,8 @@ struct VoiceNoteDetailView: View {
         let kept = TranscriptTrim.keptLength(of: trimCut, spans: spans)
         let total = (note.transcription as NSString).length
         guard kept < total else { return nil }
-        let source = NSRange(location: kept, length: total - kept)
-        guard let speakerPresentation else { return source }
-        let display = speakerPresentation.displayRange(for: source)
-        guard display.length > 0 else { return nil }
-        return NSRange(location: display.location,
-                       length: (speakerPresentation.text as NSString).length - display.location)
+        guard let speakerPresentation else { return NSRange(location: kept, length: total - kept) }
+        return speakerPresentation.trimmedDisplayRange(fromSource: kept, sourceLength: total)
     }
 
     private var pickTrimTime: ((TimeInterval) -> Void)? {
@@ -2278,7 +2284,7 @@ struct VoiceNoteDetailView: View {
     }
 
     private func pickTrim(near time: TimeInterval) {
-        guard let spans = speakerPlaybackSpans else { return }
+        guard !isTrimming, let spans = speakerPlaybackSpans else { return }
         trimCut = TranscriptTrim.nearestCut(to: time, in: trimCuts, spans: spans)
     }
 
@@ -2304,7 +2310,11 @@ struct VoiceNoteDetailView: View {
         Task { @MainActor in
             defer { isTrimming = false }
             do {
-                try await AudioTrimmer.trim(trimmedNote, at: cut)
+                let service = transcriptionService
+                try await AudioTrimmer.trim(trimmedNote, at: cut) {
+                    !service.isLocallyTranscribing(trimmedNote) && !service.isQueuedForLocalTranscription(trimmedNote)
+                        && !service.isTranscribingOnAnotherDevice(trimmedNote)
+                }
                 // Checkpoints count frames of the audio the note no longer plays.
                 transcriptionService.segmentProgressStore.delete(for: trimmedNote.id)
                 transcriptionService.segmentProgressStore.removeWorkingCopy(for: trimmedNote.id)
@@ -2341,6 +2351,7 @@ struct VoiceNoteDetailView: View {
                 )
         }
         .buttonStyle(.plain)
+        .disabled(isTrimming)
         .help("Trim End")
         .accessibilityLabel("Trim End")
         .accessibilityIdentifier("TrimEndButton")
@@ -2371,10 +2382,10 @@ struct VoiceNoteDetailView: View {
                 } label: {
                     Label("Cut at Playhead", systemImage: "waveform.path")
                 }
-                .disabled(audioPlayer.currentTime <= 0)
+                .disabled(audioPlayer.currentTime <= 0 || isTrimming)
                 .accessibilityIdentifier("TrimAtPlayhead")
                 if let spans = speakerPlaybackSpans,
-                   let afterWords = TranscriptTrim.afterLastWords(in: trimCuts, spans: spans) {
+                   let afterWords = TranscriptTrim.afterLastWords(in: trimCuts, spans: spans), !isTrimming {
                     Button {
                         trimCut = afterWords
                     } label: {
@@ -2399,6 +2410,7 @@ struct VoiceNoteDetailView: View {
                 Spacer()
                 Button("Cancel", action: endChoosingTrim)
                     .buttonStyle(.bordered)
+                    .disabled(isTrimming)
                     .accessibilityIdentifier("TrimCancel")
                 Button("Trim", role: .destructive, action: performTrim)
                     .buttonStyle(.borderedProminent)
@@ -3115,7 +3127,8 @@ struct VoiceNoteDetailView: View {
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(1)
         .buttonStyle(.plain)
-        .disabled(note.audioFilePath.isEmpty || isTranscribingHere || (isRemoteTranscribing && !shouldShowTakeOverAction))
+        .disabled(note.audioFilePath.isEmpty || isTranscribingHere || isTrimming
+                  || (isRemoteTranscribing && !shouldShowTakeOverAction))
     }
 
     private func transcriptionActionIdentifier(for title: String) -> String {
@@ -3501,6 +3514,8 @@ struct VoiceNoteDetailView: View {
     }
 
     private func requestTranscription(force: Bool = false, takeOver: Bool = false, language: RunLanguageStore.Entry? = nil) {
+        // A trim writing new audio for this note commits first.
+        guard !isTrimming else { return }
         guard !note.audioFilePath.isEmpty
                 || transcriptionService.segmentProgressStore.existingWorkingCopyURL(for: note.id) != nil else { return }
         guard transcriptionService.isReadyToTranscribe() else {

@@ -44,6 +44,24 @@ struct TranscriptTrimTests {
         #expect(TranscriptTrim.nearestCut(to: 45, in: cuts, spans: spans)?.keptSpans == 3)
     }
 
+    @Test func aSingleWordTimedSliceCanStillLoseItsSilentTail() {
+        // English mode: Parakeet's one slice runs to the end of the file, but
+        // its word times show where the talking stopped.
+        var whole = [TranscriptSpan(length: 11, start: 0, end: 60)]
+        whole[0].wordTimings = [TranscriptWordTiming(offset: 0, length: 3, start: 1, end: 2),
+                                TranscriptWordTiming(offset: 8, length: 3, start: 28, end: 30)]
+        let cuts = TranscriptTrim.cuts(spans: whole, duration: 60)
+        #expect(cuts == [TranscriptTrimCut(keptSpans: 1, time: 30 + TranscriptTrim.lastWordPadding)])
+        #expect(TranscriptTrim.afterLastWords(in: cuts, spans: whole) == cuts.first)
+    }
+
+    @Test func aWordRunningPastItsSliceMovesTheCutAfterIt() {
+        var timed = spans
+        timed[0].wordTimings = [TranscriptWordTiming(offset: 0, length: 3, start: 9, end: 10.4)]
+        let cuts = TranscriptTrim.cuts(spans: timed, duration: 60)
+        #expect(cuts.first == TranscriptTrimCut(keptSpans: 1, time: 10.4))
+    }
+
     // MARK: Text
 
     @Test func keepsTheTextBeforeTheCutWithoutItsJoiningLineBreak() throws {
@@ -68,6 +86,18 @@ struct TranscriptTrimTests {
         let result = try #require(TranscriptTrim.apply(TranscriptTrimCut(keptSpans: 2, time: 20), text: text,
                                                        spans: timed, speakers: nil, audioPath: "new.m4a"))
         #expect(result.spans[1].wordTimings == timed[1].wordTimings)
+    }
+
+    @Test func keptTimesEndAtTheCut() throws {
+        var whole = [TranscriptSpan(length: 11, start: 0, end: 60)]
+        whole[0].wordTimings = [TranscriptWordTiming(offset: 0, length: 3, start: 1, end: 2),
+                                TranscriptWordTiming(offset: 8, length: 3, start: 30, end: 31),
+                                TranscriptWordTiming(offset: 4, length: 3, start: 40, end: 41)]
+        let result = try #require(TranscriptTrim.apply(TranscriptTrimCut(keptSpans: 1, time: 30.5), text: text,
+                                                       spans: whole, speakers: nil, audioPath: "new.m4a"))
+        #expect(result.spans[0].end == 30.5)
+        #expect(result.spans[0].wordTimings?.map(\.start) == [1, 30])
+        #expect(result.spans[0].wordTimings?.last?.end == 30.5)
     }
 
     @Test func speakerLabelsAreCutAndBoundToTheNewAudio() throws {
@@ -100,6 +130,36 @@ struct TranscriptTrimTests {
                                      speakers: nil, audioPath: "new.m4a") == nil)
         #expect(TranscriptTrim.apply(TranscriptTrimCut(keptSpans: 2, time: 20), text: text + "!", spans: spans,
                                      speakers: nil, audioPath: "new.m4a") == nil)
+    }
+
+    @Test func theStruckTextTakesTheSpeakerHeadingOfTheRemovedTurn() throws {
+        let speakers = SpeakerTranscript(audioPath: "old.m4a", units: [
+            .init(length: 4, start: 0, speaker: 1),
+            .init(length: 4, start: 10, speaker: 2),
+            .init(length: 3, start: 20, speaker: 1)
+        ])
+        let presentation = try #require(SpeakerTranscriptPresentation(
+            text: text, speakers: speakers, label: { "Speaker \($0 ?? 0)" }))
+        let range = try #require(presentation.trimmedDisplayRange(fromSource: 8, sourceLength: 11))
+        let display = presentation.text as NSString
+        let struck = display.substring(with: range)
+        #expect(struck.contains("Speaker 1"))
+        #expect(struck.hasSuffix("ccc"))
+        #expect(!display.substring(to: range.location).contains("ccc"))
+        #expect(display.substring(to: range.location).contains("bbb"))
+        #expect(NSMaxRange(range) == display.length)
+    }
+
+    @Test func theStruckTextWithinATurnLeavesItsHeading() throws {
+        let speakers = SpeakerTranscript(audioPath: "old.m4a", units: [
+            .init(length: 4, start: 0, speaker: 1),
+            .init(length: 7, start: 10, speaker: 2)
+        ])
+        let presentation = try #require(SpeakerTranscriptPresentation(
+            text: text, speakers: speakers, label: { "Speaker \($0 ?? 0)" }))
+        let range = try #require(presentation.trimmedDisplayRange(fromSource: 8, sourceLength: 11))
+        let struck = (presentation.text as NSString).substring(with: range)
+        #expect(struck.trimmingCharacters(in: .whitespacesAndNewlines) == "ccc")
     }
 
     // MARK: Note

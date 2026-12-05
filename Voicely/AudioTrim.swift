@@ -23,17 +23,37 @@ struct TranscriptTrimResult: Equatable, Sendable {
 enum TranscriptTrim {
     /// Less than this left after the cut is not worth a new audio file.
     static let minimumRemoved: TimeInterval = 1
+    /// Audio kept after the last timed word, whose end time can be early.
+    static let lastWordPadding: TimeInterval = 0.5
 
     /// Every cut that removes some audio, earliest first. The audio ends where
     /// the kept text ends, so silence between the last kept slice and the next
     /// one goes too; the last cut removes only audio after the last words.
+    ///
+    /// Spans may carry Parakeet's word times. Its words are shared out to
+    /// slices by their midpoints, so a kept word can run past its slice's end;
+    /// the audio then runs on to the end of that word. And a Parakeet slice
+    /// that ends the recording runs to the end of the file, silence included,
+    /// so after the last words the cut goes by the last word instead.
     static func cuts(spans: [TranscriptSpan], duration: TimeInterval) -> [TranscriptTrimCut] {
         guard !spans.isEmpty, duration.isFinite, duration > 0 else { return [] }
         var cuts: [TranscriptTrimCut] = []
         var keptEnd: TimeInterval = 0
+        var wordsEnd: TimeInterval = 0
         for kept in 1...spans.count {
-            keptEnd = max(keptEnd, spans[kept - 1].end)
-            let time = kept < spans.count ? min(keptEnd, spans[kept].start) : keptEnd
+            let previousEnd = keptEnd
+            let span = spans[kept - 1]
+            keptEnd = max(keptEnd, span.end)
+            let lastWord = span.wordTimings?.map(\.end).max()
+            wordsEnd = max(wordsEnd, lastWord ?? 0)
+            let time: TimeInterval
+            if kept < spans.count {
+                time = max(min(keptEnd, spans[kept].start), wordsEnd)
+            } else if let lastWord {
+                time = max(previousEnd, wordsEnd, min(keptEnd, lastWord + lastWordPadding))
+            } else {
+                time = keptEnd
+            }
             guard time > 0, duration - time >= minimumRemoved else { continue }
             cuts.append(TranscriptTrimCut(keptSpans: kept, time: time))
         }
@@ -78,7 +98,21 @@ enum TranscriptTrim {
         }
         guard length > 0 else { return nil }
         let kept = source.substring(to: length)
-        let keptSpans = truncated(spans, to: length)
+        // Nothing kept may point past the end of the new audio.
+        let keptSpans = truncated(spans, to: length).map { span -> TranscriptSpan in
+            var span = span
+            span.start = min(span.start, cut.time)
+            span.end = min(span.end, cut.time)
+            if let words = span.wordTimings {
+                let clamped = words.filter { $0.start < cut.time }.map { word -> TranscriptWordTiming in
+                    var word = word
+                    word.end = min(word.end, cut.time)
+                    return word
+                }
+                span.wordTimings = clamped.isEmpty ? nil : clamped
+            }
+            return span
+        }
         guard TranscriptTimeline.fits(keptSpans, kept) else { return nil }
         var keptSpeakers = speakers.map { speakers -> SpeakerTranscript in
             var copy = speakers
@@ -271,11 +305,13 @@ enum AudioTrimError: LocalizedError, Equatable {
 enum AudioTrimmer {
     /// Trims the note's recording and transcript at `cut`. The original audio
     /// file is kept for undo; a second trim keeps the first original, so undo
-    /// always returns the whole recording.
+    /// always returns the whole recording. `canCommit` is asked again once the
+    /// audio is written, so a transcription that started meanwhile wins.
     static func trim(_ note: VoiceNote, at cut: TranscriptTrimCut,
                      storage: CloudStorageManager = .shared,
                      archive: AudioTrimArchive = AudioTrimArchive(),
-                     now: Date = Date()) async throws {
+                     now: Date = Date(),
+                     canCommit: () -> Bool = { true }) async throws {
         let audioPath = note.audioFilePath
         let text = note.transcription
         let timeline = note.transcriptSpansData
@@ -296,13 +332,32 @@ enum AudioTrimmer {
         let written = try await AudioTrimExport.writePrefix(of: source, to: destination, duration: cut.time)
         let newPath = isolated ? destination.path : destination.lastPathComponent
 
-        guard !note.isDeleted, note.audioFilePath == audioPath, note.transcription == text,
+        guard !note.isDeleted, canCommit(), note.audioFilePath == audioPath, note.transcription == text,
               note.transcriptSpansData == timeline,
               let result = TranscriptTrim.apply(cut, text: text, spans: spans, speakers: speakers,
                                                 audioPath: newPath) else {
             try? FileManager.default.removeItem(at: destination)
             throw AudioTrimError.changed
         }
+
+        // The undo record goes first: a trim that lands without one could not
+        // be undone. A record whose trim never lands is harmless, since expiry
+        // never deletes audio a note still plays. An earlier trim of the same
+        // note keeps its original; the audio in between then goes.
+        let previous = archive.record(for: note.id)
+        let earlier = previous.flatMap { $0.trimmedAudioPath == audioPath ? $0 : nil }
+        var record = earlier ?? AudioTrimRecord(
+            noteID: note.id, originalAudioPath: audioPath, originalDuration: duration,
+            originalTranscription: text, originalTimeline: timeline, trimmedAudioPath: newPath, trimmedAt: now)
+        record.trimmedAudioPath = newPath
+        record.trimmedAt = now
+        do {
+            try archive.save(record)
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw AudioTrimError.couldNotSave
+        }
+
         note.applyTrim(result, audioPath: newPath, duration: written)
         do {
             try context.save()
@@ -311,24 +366,11 @@ enum AudioTrimmer {
             note.duration = duration
             note.transcription = text
             note.transcriptSpansData = timeline
+            if let previous { try? archive.save(previous) } else { archive.remove(for: note.id) }
             try? FileManager.default.removeItem(at: destination)
             throw AudioTrimError.couldNotSave
         }
-
-        // An earlier trim of the same note keeps its original; the audio in
-        // between is no longer needed by anything.
-        let earlier = archive.record(for: note.id).flatMap { $0.trimmedAudioPath == audioPath ? $0 : nil }
-        var record = earlier ?? AudioTrimRecord(
-            noteID: note.id, originalAudioPath: audioPath, originalDuration: duration,
-            originalTranscription: text, originalTimeline: timeline, trimmedAudioPath: newPath, trimmedAt: now)
-        record.trimmedAudioPath = newPath
-        record.trimmedAt = now
-        do {
-            try archive.save(record)
-            if earlier != nil { _ = storage.deleteFile(at: audioPath) }
-        } catch {
-            debugLog("⚠️ [AudioTrim] Could not keep the undo record: \(error)")
-        }
+        if earlier != nil { _ = storage.deleteFile(at: audioPath) }
     }
 
     /// The undo record for the audio the note plays now.
@@ -375,5 +417,28 @@ enum AudioTrimmer {
         guard let record = archive.record(for: noteID) else { return }
         _ = storage.deleteFile(at: record.originalAudioPath)
         archive.remove(for: noteID)
+    }
+}
+
+// MARK: - Preview
+
+extension SpeakerTranscriptPresentation {
+    /// What a trim that keeps the first `location` characters of the source
+    /// text removes on screen: through to the end, including the speaker
+    /// heading or uncertain tag that only introduces the removed text.
+    func trimmedDisplayRange(fromSource location: Int, sourceLength: Int) -> NSRange? {
+        guard location < sourceLength else { return nil }
+        let removed = displayRange(for: NSRange(location: location, length: sourceLength - location))
+        guard removed.length > 0 else { return nil }
+        var start = removed.location
+        // A heading sits on its own line right before its turn's text.
+        if let heading = headings.last(where: { NSMaxRange($0) < start }), start - NSMaxRange(heading) <= 1 {
+            start = heading.location
+        }
+        // A tag is followed by one space before the words it marks.
+        if let tag = inlineUncertainTags.last(where: { NSMaxRange($0) <= start }), start - NSMaxRange(tag) <= 1 {
+            start = tag.location
+        }
+        return NSRange(location: start, length: (text as NSString).length - start)
     }
 }

@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import SwiftData
 import Testing
 @testable import Voicely
 
@@ -162,6 +163,75 @@ struct TranscriptTrimTests {
         #expect(struck.trimmingCharacters(in: .whitespacesAndNewlines) == "ccc")
     }
 
+    // MARK: Split
+
+    @Test func theSplitOffPartStartsItsOwnTimeline() throws {
+        var timed = spans
+        timed[2].wordTimings = [TranscriptWordTiming(offset: 0, length: 3, start: 21, end: 22)]
+        let speakers = SpeakerTranscript(audioPath: "old.m4a", units: [
+            .init(length: 6, start: 0, speaker: 1),
+            .init(length: 5, start: 12, speaker: 2)
+        ], customNames: [2: "Ana"])
+        let cut = TranscriptTrimCut(keptSpans: 1, time: 10)
+        let tail = try #require(TranscriptTrim.tail(cut, text: text, spans: timed, speakers: speakers,
+                                                    audioPath: "tail.m4a"))
+        #expect(tail.text == "bbb\nccc")
+        #expect(tail.spans.map(\.start) == [0, 10])
+        #expect(tail.spans.map(\.end) == [10, 20])
+        #expect(tail.spans[1].wordTimings?.first?.start == 11)
+        let moved = try #require(tail.speakers)
+        #expect(moved.audioPath == "tail.m4a")
+        // The first label ran across the cut: its remaining two characters stay with speaker 1.
+        #expect(moved.units.map(\.length) == [2, 5])
+        #expect(moved.units.map(\.start) == [0, 2])
+        #expect(moved.customName(for: 2) == "Ana")
+        #expect(TranscriptTimeline.fits(tail.spans, tail.text))
+    }
+
+    @Test func nothingToSplitOffAfterTheLastWords() {
+        #expect(TranscriptTrim.tail(TranscriptTrimCut(keptSpans: 3, time: 30), text: text, spans: spans,
+                                    speakers: nil, audioPath: "tail.m4a") == nil)
+    }
+
+    @MainActor
+    @Test func splittingMakesANewRecordingAndUndoTakesItBack() async throws {
+        let source = try await makeRecording(seconds: 12)
+        let configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: VoiceNote.self, configurations: configuration)
+        let context = container.mainContext
+        let note = VoiceNote(title: "Meeting", audioFilePath: source.path)
+        note.duration = 12
+        note.folderSlot = 2
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        note.timestamp = start
+        note.setTranscript(text, spans: [
+            TranscriptSpan(length: 4, start: 0, end: 4),
+            TranscriptSpan(length: 4, start: 4, end: 8),
+            TranscriptSpan(length: 3, start: 8, end: 12)
+        ])
+        context.insert(note)
+        try context.save()
+        let archive = AudioTrimArchive(directory: TestTemporaryDirectory.directoryURL(prefix: "trims-"))
+
+        let split = try #require(try await AudioTrimmer.trim(note, at: TranscriptTrimCut(keptSpans: 1, time: 4),
+                                                             splitOff: true, archive: archive))
+        #expect(note.transcription == "aaa")
+        #expect(abs(note.duration - 4) < 0.2)
+        #expect(split.transcription == "bbb\nccc")
+        #expect(abs(split.duration - 8) < 0.2)
+        #expect(split.timestamp == start.addingTimeInterval(4))
+        #expect(split.folderSlot == 2)
+        #expect(split.transcriptSpans?.first?.start == 0)
+        #expect(FileManager.default.fileExists(atPath: split.audioFilePath))
+        #expect(try context.fetchCount(FetchDescriptor<VoiceNote>()) == 2)
+        #expect(archive.record(for: note.id)?.splitNotes?.map(\.noteID) == [split.id])
+
+        try AudioTrimmer.undo(note, archive: archive)
+        #expect(note.transcription == text)
+        #expect(note.audioFilePath == source.path)
+        #expect(try context.fetchCount(FetchDescriptor<VoiceNote>()) == 1)
+    }
+
     // MARK: Note
 
     @Test func aTrimmedNoteKeepsItsTimelineAndUndoRestoresEverything() throws {
@@ -226,6 +296,28 @@ struct TranscriptTrimTests {
     }
 
     // MARK: Audio
+
+    private func makeRecording(seconds: Int) async throws -> URL {
+        let pcm = TestTemporaryDirectory.fileURL(prefix: "trim-source-", extension: "caf")
+        let source = TestTemporaryDirectory.fileURL(prefix: "trim-source-", extension: "m4a")
+        let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000,
+                                                channels: 1, interleaved: false))
+        let frames = AVAudioFrameCount(16_000 * seconds)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        let samples = try #require(buffer.floatChannelData?[0])
+        for index in 0..<Int(frames) { samples[index] = 0.3 * sin(Float(index) * 2 * .pi * 440 / 16_000) }
+        try AVAudioFile(forWriting: pcm, settings: format.settings).write(from: buffer)
+        try await AudioRecordingService.convertCAFToM4A(from: pcm, to: source)
+        return source
+    }
+
+    @Test func writesTheEndOfTheRecording() async throws {
+        let source = try await makeRecording(seconds: 12)
+        let destination = TestTemporaryDirectory.fileURL(prefix: "trim-output-", extension: "m4a")
+        let written = try await AudioTrimExport.writeSuffix(of: source, to: destination, from: 4.5)
+        #expect(abs(written - 7.5) < 0.2)
+    }
 
     @Test func writesTheStartOfTheRecording() async throws {
         let pcm = TestTemporaryDirectory.fileURL(prefix: "trim-source-", extension: "caf")

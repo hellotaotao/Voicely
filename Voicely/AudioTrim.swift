@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import SwiftData
 
 /// Where the end of a recording can be cut: after the text of the first
 /// `keptSpans` spans, with the audio ending at `time`.
@@ -124,6 +125,55 @@ enum TranscriptTrim {
         return TranscriptTrimResult(text: kept, spans: keptSpans, speakers: keptSpeakers)
     }
 
+    /// What a split moves to the new recording: the text from the cut on,
+    /// with its times counted from the cut.
+    static func tail(_ cut: TranscriptTrimCut, text: String, spans: [TranscriptSpan],
+                     speakers: SpeakerTranscript?, audioPath: String) -> TranscriptTrimResult? {
+        guard TranscriptTimeline.fits(spans, text), (1..<spans.count).contains(cut.keptSpans) else { return nil }
+        let source = text as NSString
+        let start = keptLength(of: cut, spans: spans)
+        guard start < source.length else { return nil }
+        let moved = source.substring(from: start)
+        let shift = { (time: TimeInterval) in max(0, time - cut.time) }
+        let movedSpans = spans[cut.keptSpans...].map { span -> TranscriptSpan in
+            var span = span
+            span.start = shift(span.start)
+            span.end = shift(span.end)
+            span.wordTimings = span.wordTimings?.map { word in
+                var word = word
+                word.start = shift(word.start)
+                word.end = shift(word.end)
+                return word
+            }
+            return span
+        }
+        guard TranscriptTimeline.fits(movedSpans, moved) else { return nil }
+        var movedSpeakers = speakers.map { speakers -> SpeakerTranscript in
+            var copy = speakers
+            copy.audioPath = audioPath
+            var units: [SpeakerTranscript.Unit] = []
+            var offset = 0
+            for var unit in speakers.units {
+                let end = offset + unit.length
+                defer { offset = end }
+                guard end > start else { continue }
+                if offset < start {
+                    // A label that runs across the cut starts again with the new text.
+                    unit.length = end - start
+                }
+                unit.start = unit.start.map(shift)
+                units.append(unit)
+            }
+            copy.units = units
+            return copy
+        }
+        if movedSpeakers?.fits(text: moved, audioPath: audioPath) != true
+            || movedSpeakers?.units.contains(where: { $0.speaker != nil }) != true {
+            movedSpeakers = nil
+        }
+        return TranscriptTrimResult(text: moved, spans: movedSpans, speakers: movedSpeakers)
+    }
+
     private static func truncated(_ spans: [TranscriptSpan], to length: Int) -> [TranscriptSpan] {
         var result: [TranscriptSpan] = []
         var offset = 0
@@ -169,8 +219,22 @@ enum AudioTrimExport {
     /// possible, which takes a moment even for hours of audio.
     nonisolated static func writePrefix(of source: URL, to destination: URL,
                                         duration: TimeInterval) async throws -> TimeInterval {
+        try await write(of: source, to: destination, from: 0, duration: duration)
+    }
+
+    /// Writes everything from `start` on, for a split.
+    nonisolated static func writeSuffix(of source: URL, to destination: URL,
+                                        from start: TimeInterval) async throws -> TimeInterval {
+        let total = try await AVURLAsset(url: source).load(.duration).seconds
+        guard total.isFinite, total - start > 0 else { throw ExportError.failed }
+        return try await write(of: source, to: destination, from: start, duration: total - start)
+    }
+
+    private nonisolated static func write(of source: URL, to destination: URL, from start: TimeInterval,
+                                          duration: TimeInterval) async throws -> TimeInterval {
         let asset = AVURLAsset(url: source)
-        let range = CMTimeRange(start: .zero, duration: CMTime(seconds: duration, preferredTimescale: 16_000))
+        let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 16_000),
+                                duration: CMTime(seconds: duration, preferredTimescale: 16_000))
         for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetAppleM4A] {
             try? FileManager.default.removeItem(at: destination)
             guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { continue }
@@ -204,6 +268,13 @@ struct AudioTrimRecord: Codable, Equatable, Sendable {
     /// still plays this file.
     var trimmedAudioPath: String
     var trimmedAt: Date
+    /// Recordings split off this one; undo takes them back.
+    var splitNotes: [SplitNote]?
+
+    struct SplitNote: Codable, Equatable, Sendable {
+        var noteID: UUID
+        var audioPath: String
+    }
 
     static let retention: TimeInterval = 7 * 24 * 60 * 60
 
@@ -303,22 +374,27 @@ enum AudioTrimError: LocalizedError, Equatable {
 
 @MainActor
 enum AudioTrimmer {
-    /// Trims the note's recording and transcript at `cut`. The original audio
-    /// file is kept for undo; a second trim keeps the first original, so undo
-    /// always returns the whole recording. `canCommit` is asked again once the
-    /// audio is written, so a transcription that started meanwhile wins.
-    static func trim(_ note: VoiceNote, at cut: TranscriptTrimCut,
+    /// Trims the note's recording and transcript at `cut`. With `splitOff`
+    /// the part after the cut becomes a new recording instead of going away.
+    /// The original audio file is kept for undo; a second trim keeps the first
+    /// original, so undo always returns the whole recording. `canCommit` is
+    /// asked again once the audio is written, so a transcription that started
+    /// meanwhile wins. Returns the split-off recording.
+    @discardableResult
+    static func trim(_ note: VoiceNote, at cut: TranscriptTrimCut, splitOff: Bool = false,
                      storage: CloudStorageManager = .shared,
                      archive: AudioTrimArchive = AudioTrimArchive(),
                      now: Date = Date(),
-                     canCommit: () -> Bool = { true }) async throws {
+                     canCommit: () -> Bool = { true }) async throws -> VoiceNote? {
         let audioPath = note.audioFilePath
         let text = note.transcription
         let timeline = note.transcriptSpansData
         let duration = note.duration
         let speakers = note.speakerTranscript
         guard let context = note.modelContext, !audioPath.isEmpty, let spans = note.transcriptSpans,
-              TranscriptTrim.apply(cut, text: text, spans: spans, speakers: nil, audioPath: audioPath) != nil else {
+              TranscriptTrim.apply(cut, text: text, spans: spans, speakers: nil, audioPath: audioPath) != nil,
+              !splitOff || TranscriptTrim.tail(cut, text: text, spans: spans, speakers: nil,
+                                               audioPath: audioPath) != nil else {
             throw AudioTrimError.changed
         }
         guard let source = await storage.prepareFileForReading(at: audioPath) else {
@@ -326,18 +402,50 @@ enum AudioTrimmer {
         }
         // Demo notes play files outside the audio folder; keep their trims out of it too.
         let isolated = AppRuntime.isIsolatedFromUserData
-        let destination = isolated
-            ? FileManager.default.temporaryDirectory.appendingPathComponent("trimmed_\(UUID().uuidString).m4a")
-            : storage.generateAudioFilename()
+        func newFile() -> URL {
+            isolated
+                ? FileManager.default.temporaryDirectory.appendingPathComponent("trimmed_\(UUID().uuidString).m4a")
+                : storage.generateAudioFilename()
+        }
+        func path(of url: URL) -> String { isolated ? url.path : url.lastPathComponent }
+        let destination = newFile()
         let written = try await AudioTrimExport.writePrefix(of: source, to: destination, duration: cut.time)
-        let newPath = isolated ? destination.path : destination.lastPathComponent
+        let newPath = path(of: destination)
+        var tailFile: (url: URL, duration: TimeInterval)?
+        if splitOff {
+            let url = newFile()
+            do {
+                tailFile = (url, try await AudioTrimExport.writeSuffix(of: source, to: url, from: cut.time))
+            } catch {
+                try? FileManager.default.removeItem(at: destination)
+                throw error
+            }
+        }
+        func removeWrittenFiles() {
+            try? FileManager.default.removeItem(at: destination)
+            if let tailFile { try? FileManager.default.removeItem(at: tailFile.url) }
+        }
 
+        let tailResult = tailFile.flatMap {
+            TranscriptTrim.tail(cut, text: text, spans: spans, speakers: speakers, audioPath: path(of: $0.url))
+        }
         guard !note.isDeleted, canCommit(), note.audioFilePath == audioPath, note.transcription == text,
-              note.transcriptSpansData == timeline,
+              note.transcriptSpansData == timeline, splitOff == (tailResult != nil),
               let result = TranscriptTrim.apply(cut, text: text, spans: spans, speakers: speakers,
                                                 audioPath: newPath) else {
-            try? FileManager.default.removeItem(at: destination)
+            removeWrittenFiles()
             throw AudioTrimError.changed
+        }
+
+        var tailNote: VoiceNote?
+        if let tailFile, let tailResult {
+            let split = VoiceNote(audioFilePath: path(of: tailFile.url))
+            split.timestamp = note.timestamp.addingTimeInterval(cut.time)
+            split.folderSlot = note.folderSlot
+            split.transcriptionModelIdentifier = note.transcriptionModelIdentifier
+            split.applyTrim(tailResult, audioPath: split.audioFilePath, duration: tailFile.duration)
+            split.completeTranscription()
+            tailNote = split
         }
 
         // The undo record goes first: a trim that lands without one could not
@@ -351,14 +459,18 @@ enum AudioTrimmer {
             originalTranscription: text, originalTimeline: timeline, trimmedAudioPath: newPath, trimmedAt: now)
         record.trimmedAudioPath = newPath
         record.trimmedAt = now
+        if let tailNote {
+            record.splitNotes = (record.splitNotes ?? []) + [.init(noteID: tailNote.id, audioPath: tailNote.audioFilePath)]
+        }
         do {
             try archive.save(record)
         } catch {
-            try? FileManager.default.removeItem(at: destination)
+            removeWrittenFiles()
             throw AudioTrimError.couldNotSave
         }
 
         note.applyTrim(result, audioPath: newPath, duration: written)
+        if let tailNote { context.insert(tailNote) }
         do {
             try context.save()
         } catch {
@@ -366,11 +478,13 @@ enum AudioTrimmer {
             note.duration = duration
             note.transcription = text
             note.transcriptSpansData = timeline
+            if let tailNote { context.delete(tailNote) }
             if let previous { try? archive.save(previous) } else { archive.remove(for: note.id) }
-            try? FileManager.default.removeItem(at: destination)
+            removeWrittenFiles()
             throw AudioTrimError.couldNotSave
         }
         if earlier != nil { _ = storage.deleteFile(at: audioPath) }
+        return tailNote
     }
 
     /// The undo record for the audio the note plays now.
@@ -400,6 +514,17 @@ enum AudioTrimmer {
         }
         archive.remove(for: note.id)
         _ = storage.deleteFile(at: record.trimmedAudioPath)
+        // The split-off recordings go back into this one.
+        for split in record.splitNotes ?? [] {
+            let id = split.noteID
+            let matches = (try? context.fetch(FetchDescriptor<VoiceNote>(predicate: #Predicate { $0.id == id }))) ?? []
+            // One trimmed since, or deleted, is left alone.
+            for other in matches where other.audioFilePath == split.audioPath {
+                context.delete(other)
+                _ = storage.deleteFile(at: split.audioPath)
+            }
+        }
+        try? context.save()
     }
 
     /// Deletes removed audio past its retention. Run when the library loads.

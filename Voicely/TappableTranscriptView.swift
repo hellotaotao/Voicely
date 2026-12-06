@@ -38,6 +38,8 @@ struct TappableTranscriptView: UIViewRepresentable {
     var onSpeakerRenameError: ((Error) -> Void)?
     /// Text a pending trim would remove, struck through. A display range.
     var trimmedRange: NSRange?
+    /// Bumped to scroll to the start of `trimmedRange`.
+    var trimJump = 0
     /// Set while choosing where to trim: a tap reports the estimated start
     /// of the sentence under it instead of seeking.
     var onPickTrimTime: ((TimeInterval) -> Void)?
@@ -80,6 +82,7 @@ struct TappableTranscriptView: UIViewRepresentable {
                                   trimmedRange: trimmedRange, currentTime: currentTime,
                                   followsPlayback: followsPlayback)
         context.coordinator.applySearch(ranges: searchRanges, current: currentSearchIndex, jump: searchJump)
+        context.coordinator.applyTrimJump(trimJump)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: TranscriptSurface, context: Context) -> CGSize? {
@@ -141,6 +144,8 @@ struct TappableTranscriptView: UIViewRepresentable {
         private var currentSearchIndex: Int?
         private var searchJump = 0
         private var pendingSearchJump = false
+        private var trimJump = 0
+        private var pendingTrimJump = false
         private let searchColor = UIColor.systemYellow.withAlphaComponent(0.35)
         private let currentSearchColor = UIColor.systemOrange.withAlphaComponent(0.55)
         let searchLayer = CAShapeLayer()
@@ -190,6 +195,30 @@ struct TappableTranscriptView: UIViewRepresentable {
             }
         }
 
+        func applyTrimJump(_ jump: Int) {
+            guard jump != trimJump else { return }
+            trimJump = jump
+            pendingTrimJump = true
+            performPendingTrimJump(retries: 5)
+        }
+
+        /// Shows the last kept words above the first removed ones.
+        private func performPendingTrimJump(retries: Int) {
+            guard pendingTrimJump, let textView else { return }
+            guard let builtTrim, builtTrim.length > 0 else {
+                pendingTrimJump = false
+                return
+            }
+            if scroll(to: NSRange(location: builtTrim.location, length: 1), in: textView, force: true) {
+                pendingTrimJump = false
+                autoScrollPausedUntil = Date().addingTimeInterval(4)
+            } else if retries > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    self?.performPendingTrimJump(retries: retries - 1)
+                }
+            }
+        }
+
         func layoutDidChange(widthChanged: Bool) {
             if widthChanged {
                 redrawHighlight()
@@ -199,6 +228,7 @@ struct TappableTranscriptView: UIViewRepresentable {
                 layoutSpeakerControls()
             }
             performPendingSearchJump(retries: 0)
+            performPendingTrimJump(retries: 0)
         }
 
         /// The first jump can come before the page has laid the text out.

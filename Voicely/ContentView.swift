@@ -1964,6 +1964,12 @@ struct VoiceNoteDetailView: View {
     /// Choosing where the recording should end; the transcript shows what goes.
     @State private var isChoosingTrim = false
     @State private var trimCut: TranscriptTrimCut?
+    /// Where the talking stopped before a quiet tail, for the audio it was
+    /// measured on (nil when there is no such tail).
+    @State private var meetingEnd: (audioPath: String, lastSpeech: TimeInterval?)?
+    @State private var isFindingMeetingEnd = false
+    /// Bumped to scroll the transcript to the pending cut.
+    @State private var trimJump = 0
     @State private var isTrimming = false
     @State private var trimError: String?
     @State private var trimUndoRecord: AudioTrimRecord?
@@ -2288,9 +2294,41 @@ struct VoiceNoteDetailView: View {
         trimCut = TranscriptTrim.nearestCut(to: time, in: trimCuts, spans: spans)
     }
 
+    /// The cut right after the meeting's last words, when the recording goes
+    /// on much quieter after them.
+    private var meetingEndCut: TranscriptTrimCut? {
+        guard let meetingEnd, meetingEnd.audioPath == note.audioFilePath, let time = meetingEnd.lastSpeech else {
+            return nil
+        }
+        return MeetingEnd.cut(keeping: time, in: trimCuts)
+    }
+
+    private func showTrimCut(_ cut: TranscriptTrimCut?) {
+        trimCut = cut
+        if cut != nil { trimJump += 1 }
+    }
+
     private func beginChoosingTrim() {
         trimCut = nil
         isChoosingTrim = true
+        let audioPath = note.audioFilePath
+        if meetingEnd?.audioPath == audioPath {
+            showTrimCut(meetingEndCut)
+            return
+        }
+        isFindingMeetingEnd = true
+        Task { @MainActor in
+            defer { isFindingMeetingEnd = false }
+            var lastSpeech: TimeInterval?
+            if let url = await CloudStorageManager.shared.prepareFileForReading(at: audioPath) {
+                lastSpeech = try? await Task.detached(priority: .userInitiated) {
+                    MeetingEnd.lastSpeech(in: try MeetingEnd.loudness(of: url))
+                }.value
+            }
+            meetingEnd = (audioPath, lastSpeech)
+            guard isChoosingTrim, trimCut == nil, note.audioFilePath == audioPath else { return }
+            showTrimCut(meetingEndCut)
+        }
     }
 
     private func endChoosingTrim() {
@@ -2302,8 +2340,14 @@ struct VoiceNoteDetailView: View {
         trimUndoRecord = AudioTrimmer.undoRecord(for: note)
     }
 
-    private func performTrim() {
-        guard let cut = trimCut, canTrim, !isTrimming else { return }
+    /// Whether the pending cut leaves text to start a new recording with.
+    private var canSplit: Bool {
+        guard let trimCut, let spans = speakerPlaybackSpans else { return false }
+        return trimCut.keptSpans < spans.count
+    }
+
+    private func performTrim(splitOff: Bool = false) {
+        guard let cut = trimCut, canTrim, !isTrimming, !splitOff || canSplit else { return }
         isTrimming = true
         audioPlayer.pause()
         let trimmedNote = note
@@ -2311,7 +2355,7 @@ struct VoiceNoteDetailView: View {
             defer { isTrimming = false }
             do {
                 let service = transcriptionService
-                try await AudioTrimmer.trim(trimmedNote, at: cut) {
+                try await AudioTrimmer.trim(trimmedNote, at: cut, splitOff: splitOff) {
                     !service.isLocallyTranscribing(trimmedNote) && !service.isQueuedForLocalTranscription(trimmedNote)
                         && !service.isTranscribingOnAnotherDevice(trimmedNote)
                 }
@@ -2359,6 +2403,7 @@ struct VoiceNoteDetailView: View {
 
     private var trimSummary: String {
         guard let trimCut else {
+            if isFindingMeetingEnd { return String(localized: "Looking for where the meeting ended…") }
             return String(localized: "Tap the first sentence to remove. It and everything after it will be removed.")
         }
         let kept = formatTime(trimCut.time)
@@ -2372,13 +2417,28 @@ struct VoiceNoteDetailView: View {
                 .font(.subheadline.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("TrimSummary")
-            Text("Cuts snap to the nearest pause between passages. The removed audio is kept for 7 days in case you want it back.")
+            if let meetingEndCut, trimCut == meetingEndCut {
+                Text("It gets much quieter after \(formatTime(meetingEndCut.time)), so the meeting probably ended there. Tap another sentence to cut somewhere else.")
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("TrimMeetingEndNote")
+            }
+            Text("Cuts snap to the nearest pause between passages. Trim deletes the rest, kept for 7 days in case you want it back. Split makes the rest a new recording.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             WrappingFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
+                if let meetingEndCut, trimCut != meetingEndCut, !isTrimming {
+                    Button {
+                        showTrimCut(meetingEndCut)
+                    } label: {
+                        Label("Cut Where the Meeting Ended", systemImage: "flag.checkered")
+                    }
+                    .accessibilityIdentifier("TrimAtMeetingEnd")
+                }
                 Button {
                     pickTrim(near: audioPlayer.currentTime)
+                    trimJump += 1
                 } label: {
                     Label("Cut at Playhead", systemImage: "waveform.path")
                 }
@@ -2387,7 +2447,7 @@ struct VoiceNoteDetailView: View {
                 if let spans = speakerPlaybackSpans,
                    let afterWords = TranscriptTrim.afterLastWords(in: trimCuts, spans: spans), !isTrimming {
                     Button {
-                        trimCut = afterWords
+                        showTrimCut(afterWords)
                     } label: {
                         Label("Cut After Last Words", systemImage: "text.append")
                     }
@@ -2412,7 +2472,12 @@ struct VoiceNoteDetailView: View {
                     .buttonStyle(.bordered)
                     .disabled(isTrimming)
                     .accessibilityIdentifier("TrimCancel")
-                Button("Trim", role: .destructive, action: performTrim)
+                Button("Split") { performTrim(splitOff: true) }
+                    .buttonStyle(.bordered)
+                    .disabled(!canSplit || isTrimming || !canTrim)
+                    .help("Make the rest a new recording")
+                    .accessibilityIdentifier("TrimSplit")
+                Button("Trim", role: .destructive) { performTrim() }
                     .buttonStyle(.borderedProminent)
                     .tint(.red)
                     .disabled(trimCut == nil || isTrimming || !canTrim)
@@ -2441,7 +2506,13 @@ struct VoiceNoteDetailView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "scissors")
                     .foregroundStyle(.secondary)
-                Text("The end of this recording was trimmed. You can undo this until \(record.expiresAt.formatted(date: .abbreviated, time: .omitted)).")
+                Group {
+                    if record.splitNotes?.isEmpty == false {
+                        Text("The end of this recording was split off as a new recording. Undo puts it back, until \(record.expiresAt.formatted(date: .abbreviated, time: .omitted)).")
+                    } else {
+                        Text("The end of this recording was trimmed. You can undo this until \(record.expiresAt.formatted(date: .abbreviated, time: .omitted)).")
+                    }
+                }
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -3406,6 +3477,7 @@ struct VoiceNoteDetailView: View {
                 onBeginSpeakerRename: canEditSpeakerNames && !isChoosingTrim ? startInlineSpeakerRename : nil,
                 onSpeakerRenameError: { speakerRenameError = $0.localizedDescription },
                 trimmedRange: trimmedDisplayRange,
+                trimJump: trimJump,
                 onPickTrimTime: pickTrimTime,
                 onSeek: { time in
                     guard shouldShowAudioPlayerCard else { return }
@@ -3426,6 +3498,7 @@ struct VoiceNoteDetailView: View {
                 currentSearchIndex: searchMatches.isEmpty ? nil : currentSearchMatch,
                 searchJump: searchJump,
                 trimmedRange: trimmedDisplayRange,
+                trimJump: trimJump,
                 onPickTrimTime: pickTrimTime,
                 onSeek: { time in
                     audioPlayer.seek(to: time)

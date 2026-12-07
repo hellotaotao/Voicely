@@ -23423,19 +23423,19 @@
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "移除開頭 %@"
+            "value": "去掉前 %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "移除开头 %@"
+            "value": "去掉前 %@"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "移除開頭 %@"
+            "value": "去掉前 %@"
           }
         }
       }
@@ -23481,19 +23481,19 @@
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "移除結尾 %@"
+            "value": "去掉後 %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "移除结尾 %@"
+            "value": "去掉后 %@"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "移除結尾 %@"
+            "value": "去掉後 %@"
           }
         }
       }
@@ -23539,19 +23539,19 @@
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "拆出結尾 %@"
+            "value": "拆走後 %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拆出结尾 %@"
+            "value": "拆走后 %@"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "拆出結尾 %@"
+            "value": "拆走後 %@"
           }
         }
       }

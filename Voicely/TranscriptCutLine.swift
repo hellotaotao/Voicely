@@ -31,11 +31,11 @@ struct TranscriptCutLineRow: View {
             }
             WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
                 if line.hasFollowingText {
-                    action(.start, title: "Start Here", detail: "Remove first \(line.removedBefore)", identifier: "TrimStart")
+                    action(.start, title: "Start Here", identifier: "TrimStart")
                 }
-                action(.end, title: "End Here", detail: "Remove last \(line.removedAfter)", identifier: "TrimEnd")
+                action(.end, title: "End Here", identifier: "TrimEnd")
                 if line.hasFollowingText {
-                    action(.split, title: "Split Here", detail: "Move last \(line.removedAfter)", identifier: "TrimSplit")
+                    action(.split, title: "Split Here", identifier: "TrimSplit")
                 }
                 Button(action: onPreview) {
                     Image(systemName: "play.circle")
@@ -62,16 +62,14 @@ struct TranscriptCutLineRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func action(_ action: AudioTrimmer.Action, title: LocalizedStringKey, detail: LocalizedStringKey,
-                        identifier: String) -> some View {
+    private func action(_ action: AudioTrimmer.Action, title: LocalizedStringKey, identifier: String) -> some View {
         Button {
             onAction(action)
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).fontWeight(.semibold)
-                Text(detail).font(.caption2).foregroundStyle(.secondary)
-            }
-            .fixedSize(horizontal: true, vertical: true)
+            Text(title)
+                .fontWeight(.semibold)
+                .frame(minHeight: 28)
+                .fixedSize(horizontal: true, vertical: true)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(identifier)

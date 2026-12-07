@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import SwiftData
 import Testing
+import UIKit
 @testable import Voicely
 
 struct TranscriptTrimTests {
@@ -163,6 +164,55 @@ struct TranscriptTrimTests {
         #expect(struck.trimmingCharacters(in: .whitespacesAndNewlines) == "ccc")
     }
 
+    @Test func inlineCutRowsDoNotShiftSentenceOrSearchOffsets() {
+        let gaps = [
+            TranscriptCutInsertion(location: 4, length: 3, attachmentLocation: 5),
+            TranscriptCutInsertion(location: 8, length: 2, attachmentLocation: 11)
+        ]
+        #expect(TranscriptCutInsertion.laidOutRanges(for: NSRange(location: 2, length: 8), inserting: gaps) == [
+            NSRange(location: 2, length: 2), NSRange(location: 7, length: 4), NSRange(location: 13, length: 2)
+        ])
+        #expect(TranscriptCutInsertion.displayLocation(for: 5, inserting: gaps) == nil)
+        #expect(TranscriptCutInsertion.displayLocation(for: 11, inserting: gaps) == nil)
+        #expect(TranscriptCutInsertion.displayLocation(for: 7, inserting: gaps) == 4)
+        #expect(TranscriptCutInsertion.displayLocation(for: 13, inserting: gaps) == 8)
+    }
+
+    @MainActor
+    @Test func cutControlsHaveRoomBetweenPassagesAndHoverStrikesOnlyTheChosenSide() throws {
+        let surface = TranscriptSurface(frame: .zero)
+        let coordinator = TappableTranscriptView.Coordinator(onSeek: { _ in })
+        coordinator.surface = surface
+        coordinator.textView = surface.textView
+        surface.onLayout = { coordinator.layoutDidChange(widthChanged: $0) }
+        surface.textView.isScrollEnabled = false
+        let line = TranscriptCutLine(cut: TranscriptTrimCut(keptSpans: 1, time: 10), location: 4,
+                                     removedBefore: "00:10", removedAfter: "00:50", hasFollowingText: true,
+                                     suggestion: nil, isBusy: false)
+        let leading = NSRange(location: 0, length: 4)
+        coordinator.apply(text: text, spans: spans, speakerPresentation: nil, trimmedRange: leading,
+                          cutLines: [line], locale: Locale(identifier: "en"), currentTime: nil, followsPlayback: true)
+        let width: CGFloat = 320
+        surface.frame.size = CGSize(width: width, height: coordinator.height(for: width, in: surface.textView))
+        surface.layoutIfNeeded()
+        let textView = surface.textView
+        let row = try #require(surface.subviews.last?.subviews.first)
+        #expect(row.frame.height >= 35)
+        #expect(row.frame.width == width)
+        let attributed = try #require(textView.attributedText)
+        #expect(attributed.attribute(.attachment, at: 4, effectiveRange: nil) is NSTextAttachment)
+        #expect(attributed.attribute(.strikethroughStyle, at: 0, effectiveRange: nil) != nil)
+        #expect(attributed.attribute(.strikethroughStyle, at: 6, effectiveRange: nil) == nil)
+        let manager = textView.layoutManager
+        let glyphs = manager.glyphRange(forCharacterRange: NSRange(location: 6, length: 3), actualCharacterRange: nil)
+        let nextPassage = manager.boundingRect(forGlyphRange: glyphs, in: textView.textContainer)
+        #expect(row.frame.maxY <= nextPassage.minY + textView.textContainerInset.top)
+        coordinator.apply(text: text, spans: spans, speakerPresentation: nil, trimmedRange: nil,
+                          cutLines: [], locale: Locale(identifier: "en"), currentTime: nil, followsPlayback: true)
+        #expect(row.superview == nil)
+        #expect(textView.attributedText.string == text)
+    }
+
     // MARK: Split
 
     @Test func theSplitOffPartStartsItsOwnTimeline() throws {
@@ -214,7 +264,7 @@ struct TranscriptTrimTests {
         let archive = AudioTrimArchive(directory: TestTemporaryDirectory.directoryURL(prefix: "trims-"))
 
         let split = try #require(try await AudioTrimmer.trim(note, at: TranscriptTrimCut(keptSpans: 1, time: 4),
-                                                             splitOff: true, archive: archive))
+                                                             action: .split, archive: archive))
         #expect(note.transcription == "aaa")
         #expect(abs(note.duration - 4) < 0.2)
         #expect(split.transcription == "bbb\nccc")
@@ -233,6 +283,61 @@ struct TranscriptTrimTests {
     }
 
     // MARK: Note
+
+    @MainActor
+    @Test(arguments: [true, false])
+    func trimmingTheStartKeepsTheSuffixAndUndoRestoresTheFirstRecording(startFirst: Bool) async throws {
+        let source = try await makeRecording(seconds: 12)
+        let configuration = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: VoiceNote.self, configurations: configuration)
+        let context = container.mainContext
+        let note = VoiceNote(title: "Meeting", audioFilePath: source.path)
+        let timestamp = Date(timeIntervalSince1970: 1_000_000)
+        note.timestamp = timestamp
+        note.duration = 12
+        let timed = [
+            TranscriptSpan(length: 4, start: 0, end: 4),
+            TranscriptSpan(length: 4, start: 4, end: 8, wordTimings: [
+                TranscriptWordTiming(offset: 0, length: 3, start: 5, end: 6)
+            ]),
+            TranscriptSpan(length: 3, start: 8, end: 12)
+        ]
+        note.setTranscript(text, spans: timed)
+        let speakers = SpeakerTranscript(audioPath: source.path, units: [
+            .init(length: 4, start: 0, speaker: 1), .init(length: 7, start: 5, speaker: 2)
+        ], customNames: [2: "Ana"])
+        #expect(note.setSpeakerTranscript(speakers))
+        context.insert(note)
+        try context.save()
+        let archive = AudioTrimArchive(directory: TestTemporaryDirectory.directoryURL(prefix: "trims-"))
+
+        if !startFirst {
+            try await AudioTrimmer.trim(note, at: TranscriptTrimCut(keptSpans: 2, time: 8), archive: archive)
+        }
+        try await AudioTrimmer.trim(note, at: TranscriptTrimCut(keptSpans: 1, time: 4),
+                                    action: .start, archive: archive)
+        #expect(note.timestamp == timestamp.addingTimeInterval(4))
+        #expect(note.transcription == (startFirst ? "bbb\nccc" : "bbb"))
+        #expect(abs(note.duration - (startFirst ? 8 : 4)) < 0.2)
+        let exported = try await AVURLAsset(url: URL(fileURLWithPath: note.audioFilePath)).load(.duration).seconds
+        #expect(abs(exported - note.duration) < 0.01)
+        #expect(note.transcriptSpans?.map(\.start) == (startFirst ? [0, 4] : [0]))
+        #expect(note.transcriptSpans?.first?.wordTimings?.first?.start == 1)
+        #expect(note.speakerTranscript?.units.map(\.start) == [1])
+        #expect(note.speakerTranscript?.customName(for: 2) == "Ana")
+        #expect(note.speakerTranscript?.audioPath == note.audioFilePath)
+        if startFirst {
+            try await AudioTrimmer.trim(note, at: TranscriptTrimCut(keptSpans: 1, time: 4), archive: archive)
+        }
+        #expect(archive.record(for: note.id)?.originalTimestamp == timestamp)
+        try AudioTrimmer.undo(note, archive: archive)
+        #expect(note.timestamp == timestamp)
+        #expect(note.audioFilePath == source.path)
+        #expect(note.duration == 12)
+        #expect(note.transcription == text)
+        #expect(note.transcriptSpans == timed)
+        #expect(note.speakerTranscript == speakers)
+    }
 
     @Test func aTrimmedNoteKeepsItsTimelineAndUndoRestoresEverything() throws {
         let note = VoiceNote(title: "Meeting", audioFilePath: "old.m4a")
@@ -269,6 +374,19 @@ struct TranscriptTrimTests {
     }
 
     // MARK: Undo records
+
+    @Test func legacyUndoRecordsWithoutATimestampStillDecodeAndRestore() throws {
+        let note = VoiceNote(title: "Meeting", audioFilePath: "edited.m4a")
+        let timestamp = note.timestamp
+        let legacy = AudioTrimRecord(noteID: note.id, originalAudioPath: "full.m4a", originalDuration: 60,
+                                     originalTranscription: text, originalTimeline: nil,
+                                     trimmedAudioPath: note.audioFilePath, trimmedAt: Date())
+        let data = try JSONEncoder().encode(legacy)
+        #expect(!String(decoding: data, as: UTF8.self).contains("originalTimestamp"))
+        note.restore(from: try JSONDecoder().decode(AudioTrimRecord.self, from: data))
+        #expect(note.timestamp == timestamp)
+        #expect(note.audioFilePath == "full.m4a")
+    }
 
     @Test func expiredRecordsDeleteOnlyAudioNoNotePlays() throws {
         let archive = AudioTrimArchive(directory: TestTemporaryDirectory.directoryURL(prefix: "trims-"))

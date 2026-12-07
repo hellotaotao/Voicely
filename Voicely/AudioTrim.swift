@@ -256,7 +256,7 @@ enum AudioTrimExport {
 
 // MARK: - Undo
 
-/// What a note was before its end was trimmed. The removed audio stays in its
+/// What a note was before it was trimmed. The removed audio stays in its
 /// original file for `retention`, so the trim can be undone on this device.
 struct AudioTrimRecord: Codable, Equatable, Sendable {
     var noteID: UUID
@@ -264,6 +264,7 @@ struct AudioTrimRecord: Codable, Equatable, Sendable {
     var originalDuration: TimeInterval
     var originalTranscription: String
     var originalTimeline: Data?
+    var originalTimestamp: Date?
     /// The note's audio after the trim; undo is offered only while the note
     /// still plays this file.
     var trimmedAudioPath: String
@@ -349,6 +350,7 @@ extension VoiceNote {
         duration = record.originalDuration
         transcription = record.originalTranscription
         transcriptSpansData = record.originalTimeline
+        if let timestamp = record.originalTimestamp { self.timestamp = timestamp }
     }
 }
 
@@ -374,14 +376,18 @@ enum AudioTrimError: LocalizedError, Equatable {
 
 @MainActor
 enum AudioTrimmer {
-    /// Trims the note's recording and transcript at `cut`. With `splitOff`
+    enum Action: Sendable {
+        case start, end, split
+    }
+
+    /// Trims the note's recording and transcript at `cut`. With `.split`
     /// the part after the cut becomes a new recording instead of going away.
     /// The original audio file is kept for undo; a second trim keeps the first
     /// original, so undo always returns the whole recording. `canCommit` is
     /// asked again once the audio is written, so a transcription that started
     /// meanwhile wins. Returns the split-off recording.
     @discardableResult
-    static func trim(_ note: VoiceNote, at cut: TranscriptTrimCut, splitOff: Bool = false,
+    static func trim(_ note: VoiceNote, at cut: TranscriptTrimCut, action: Action = .end,
                      storage: CloudStorageManager = .shared,
                      archive: AudioTrimArchive = AudioTrimArchive(),
                      now: Date = Date(),
@@ -390,10 +396,12 @@ enum AudioTrimmer {
         let text = note.transcription
         let timeline = note.transcriptSpansData
         let duration = note.duration
+        let timestamp = note.timestamp
         let speakers = note.speakerTranscript
         guard let context = note.modelContext, !audioPath.isEmpty, let spans = note.transcriptSpans,
-              TranscriptTrim.apply(cut, text: text, spans: spans, speakers: nil, audioPath: audioPath) != nil,
-              !splitOff || TranscriptTrim.tail(cut, text: text, spans: spans, speakers: nil,
+              action == .start || TranscriptTrim.apply(cut, text: text, spans: spans, speakers: nil,
+                                                       audioPath: audioPath) != nil,
+              action == .end || TranscriptTrim.tail(cut, text: text, spans: spans, speakers: nil,
                                                audioPath: audioPath) != nil else {
             throw AudioTrimError.changed
         }
@@ -409,10 +417,12 @@ enum AudioTrimmer {
         }
         func path(of url: URL) -> String { isolated ? url.path : url.lastPathComponent }
         let destination = newFile()
-        let written = try await AudioTrimExport.writePrefix(of: source, to: destination, duration: cut.time)
+        let written = action == .start
+            ? try await AudioTrimExport.writeSuffix(of: source, to: destination, from: cut.time)
+            : try await AudioTrimExport.writePrefix(of: source, to: destination, duration: cut.time)
         let newPath = path(of: destination)
         var tailFile: (url: URL, duration: TimeInterval)?
-        if splitOff {
+        if action == .split {
             let url = newFile()
             do {
                 tailFile = (url, try await AudioTrimExport.writeSuffix(of: source, to: url, from: cut.time))
@@ -429,10 +439,12 @@ enum AudioTrimmer {
         let tailResult = tailFile.flatMap {
             TranscriptTrim.tail(cut, text: text, spans: spans, speakers: speakers, audioPath: path(of: $0.url))
         }
+        let result = action == .start
+            ? TranscriptTrim.tail(cut, text: text, spans: spans, speakers: speakers, audioPath: newPath)
+            : TranscriptTrim.apply(cut, text: text, spans: spans, speakers: speakers, audioPath: newPath)
         guard !note.isDeleted, canCommit(), note.audioFilePath == audioPath, note.transcription == text,
-              note.transcriptSpansData == timeline, splitOff == (tailResult != nil),
-              let result = TranscriptTrim.apply(cut, text: text, spans: spans, speakers: speakers,
-                                                audioPath: newPath) else {
+              note.transcriptSpansData == timeline, note.timestamp == timestamp,
+              (action == .split) == (tailResult != nil), let result else {
             removeWrittenFiles()
             throw AudioTrimError.changed
         }
@@ -457,6 +469,8 @@ enum AudioTrimmer {
         var record = earlier ?? AudioTrimRecord(
             noteID: note.id, originalAudioPath: audioPath, originalDuration: duration,
             originalTranscription: text, originalTimeline: timeline, trimmedAudioPath: newPath, trimmedAt: now)
+        // Older records were made by end trims, which never moved the timestamp.
+        if record.originalTimestamp == nil { record.originalTimestamp = timestamp }
         record.trimmedAudioPath = newPath
         record.trimmedAt = now
         if let tailNote {
@@ -470,6 +484,7 @@ enum AudioTrimmer {
         }
 
         note.applyTrim(result, audioPath: newPath, duration: written)
+        if action == .start { note.timestamp = timestamp.addingTimeInterval(cut.time) }
         if let tailNote { context.insert(tailNote) }
         do {
             try context.save()
@@ -478,6 +493,7 @@ enum AudioTrimmer {
             note.duration = duration
             note.transcription = text
             note.transcriptSpansData = timeline
+            note.timestamp = timestamp
             if let tailNote { context.delete(tailNote) }
             if let previous { try? archive.save(previous) } else { archive.remove(for: note.id) }
             removeWrittenFiles()
@@ -504,12 +520,12 @@ enum AudioTrimmer {
               !storage.audioIsAbsentFromDevice(at: record.originalAudioPath) else {
             throw AudioTrimError.originalMissing
         }
-        let trimmed = (note.audioFilePath, note.duration, note.transcription, note.transcriptSpansData)
+        let trimmed = (note.audioFilePath, note.duration, note.transcription, note.transcriptSpansData, note.timestamp)
         note.restore(from: record)
         do {
             try context.save()
         } catch {
-            (note.audioFilePath, note.duration, note.transcription, note.transcriptSpansData) = trimmed
+            (note.audioFilePath, note.duration, note.transcription, note.transcriptSpansData, note.timestamp) = trimmed
             throw AudioTrimError.couldNotSave
         }
         archive.remove(for: note.id)

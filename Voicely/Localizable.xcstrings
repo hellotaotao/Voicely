@@ -22744,122 +22744,6 @@
         }
       }
     },
-    "Trim End": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ende kürzen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recortar el final"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couper la fin"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "末尾をカット"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "끝부분 자르기"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cortar o final"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪走結尾"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪掉结尾"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪掉結尾"
-          }
-        }
-      }
-    },
-    "Trim": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kürzen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recortar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couper"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "カット"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "자르기"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cortar"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪走"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪掉"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剪掉"
-          }
-        }
-      }
-    },
     "Undo Trim": {
       "localizations": {
         "de": {
@@ -22972,354 +22856,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法剪輯"
-          }
-        }
-      }
-    },
-    "Cut at Playhead": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "An Wiedergabeposition schneiden"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cortar en la posición actual"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couper à la position de lecture"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "再生位置でカット"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "재생 위치에서 자르기"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cortar na posição atual"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在播放位置剪"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切在播放位置"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在播放位置剪"
-          }
-        }
-      }
-    },
-    "Cut After Last Words": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nach den letzten Worten schneiden"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cortar tras las últimas palabras"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couper après les derniers mots"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最後の発言の後でカット"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "마지막 말 뒤에서 자르기"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cortar após as últimas palavras"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在最後一句之後剪"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切在最后一句之后"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在最後一句之後剪"
-          }
-        }
-      }
-    },
-    "Listen to Cut": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schnittstelle anhören"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escuchar el corte"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Écouter la coupe"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "カット位置を試聴"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "자르는 위치 듣기"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouvir o corte"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "試聽剪接位置"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "试听切点"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "試聽剪接點"
-          }
-        }
-      }
-    },
-    "Tap the first sentence to remove. It and everything after it will be removed.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tippe auf den ersten Satz, der weg soll. Er und alles danach werden entfernt."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toca la primera frase que quieras quitar. Se quitarán esa frase y todo lo que sigue."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Touchez la première phrase à supprimer. Elle et tout ce qui suit seront supprimés."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "削除したい最初の文をタップしてください。その文から最後までが削除されます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "삭제할 첫 문장을 탭하세요. 그 문장부터 끝까지 모두 삭제됩니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toque na primeira frase a remover. Ela e tudo o que vem depois serão removidos."
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "點一下要刪走的第一句，由這句到結尾都會刪走。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "点要删掉的第一句，从这句到结尾都会删掉。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "點一下要刪掉的第一句，從這句到結尾都會刪掉。"
-          }
-        }
-      }
-    },
-    "Keeps the first %@ and removes the last %@.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Behält die ersten %1$@ und entfernt die letzten %2$@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conserva los primeros %1$@ y quita los últimos %2$@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Garde les %1$@ du début et supprime les %2$@ de la fin."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最初の %1$@ を残し、最後の %2$@ を削除します。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "앞부분 %1$@을(를) 남기고 마지막 %2$@을(를) 삭제합니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantém os primeiros %1$@ e remove os últimos %2$@."
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保留頭 %1$@，刪走最後 %2$@。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保留前 %1$@，删掉最后 %2$@。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保留前 %1$@，刪掉最後 %2$@。"
-          }
-        }
-      }
-    },
-    "The end of this recording was trimmed. You can undo this until %@.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Ende dieser Aufnahme wurde gekürzt. Du kannst das bis %@ widerrufen."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se recortó el final de esta grabación. Puedes deshacerlo hasta el %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La fin de cet enregistrement a été coupée. Vous pouvez annuler jusqu’au %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この録音の末尾をカットしました。%@ まで取り消せます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 녹음의 끝부분을 잘랐습니다. %@까지 취소할 수 있습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O final desta gravação foi cortado. Você pode desfazer até %@."
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "這段錄音的結尾已剪走，%@ 前可以撤銷。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这条录音的结尾已剪掉，%@ 前可以撤销。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "這段錄音的結尾已剪掉，%@ 前可以撤銷。"
           }
         }
       }
@@ -23614,408 +23150,1046 @@
         }
       }
     },
-    "Looking for where the meeting ended…": {
+    "Trim Recording": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suche, wo das Meeting endete …"
+            "value": "Aufnahme kürzen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buscando dónde terminó la reunión…"
+            "value": "Recortar grabación"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recherche de la fin de la réunion…"
+            "value": "Découper l’enregistrement"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "会議が終わった位置を探しています…"
+            "value": "録音をトリミング"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "회의가 끝난 위치를 찾는 중…"
+            "value": "녹음 자르기"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Procurando onde a reunião terminou…"
+            "value": "Recortar gravação"
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在找會議喺邊度完結…"
+            "value": "剪輯錄音"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在找会议在哪里结束…"
+            "value": "剪辑录音"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在找會議在哪裡結束…"
+            "value": "剪輯錄音"
           }
         }
       }
     },
-    "It gets much quieter after %@, so the meeting probably ended there. Tap another sentence to cut somewhere else.": {
+    "Start Here": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nach %@ wird es deutlich leiser, das Meeting endete also wohl dort. Tippe auf einen anderen Satz, um woanders zu schneiden."
+            "value": "Anfang kürzen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Después de %@ hay mucho menos sonido, así que la reunión probablemente terminó ahí. Toca otra frase para cortar en otro sitio."
+            "value": "Empezar aquí"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Après %@, le son devient bien plus faible : la réunion s’est sans doute terminée là. Touchez une autre phrase pour couper ailleurs."
+            "value": "Commencer ici"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 以降は音がかなり小さくなるので、会議はそこで終わったようです。別の位置でカットするには、ほかの文をタップしてください。"
+            "value": "冒頭をカット"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 이후로 소리가 크게 작아져 회의가 그때 끝난 것 같습니다. 다른 곳에서 자르려면 다른 문장을 탭하세요."
+            "value": "앞부분 자르기"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Depois de %@ o som fica bem mais baixo, então a reunião provavelmente terminou ali. Toque em outra frase para cortar em outro ponto."
+            "value": "Começar aqui"
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 之後聲音細咗好多，會議應該喺嗰度完結。想喺其他位置剪，就點另一句。"
+            "value": "剪掉開頭"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 之后声音明显变小，会议应该在这里结束了。想换个位置剪，点另一句即可。"
+            "value": "剪掉开头"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 之後聲音明顯變小，會議應該在這裡結束了。想換個位置剪，點另一句即可。"
+            "value": "剪掉開頭"
           }
         }
       }
     },
-    "Cuts snap to the nearest pause between passages. Trim deletes the rest, kept for 7 days in case you want it back. Split makes the rest a new recording.": {
+    "End Here": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Schnitt rastet an der nächsten Pause zwischen zwei Abschnitten ein. „Kürzen“ löscht den Rest, der 7 Tage aufbewahrt wird, falls du ihn zurück möchtest. „Teilen“ macht aus dem Rest eine neue Aufnahme."
+            "value": "Ende kürzen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El corte se ajusta a la pausa más cercana entre fragmentos. «Recortar» borra el resto, que se guarda 7 días por si quieres recuperarlo. «Dividir» convierte el resto en una grabación nueva."
+            "value": "Terminar aquí"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La coupe se cale sur la pause la plus proche entre deux passages. « Couper » supprime la suite, conservée 7 jours si vous voulez la récupérer. « Scinder » fait de la suite un nouvel enregistrement."
+            "value": "Terminer ici"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "カット位置は近くの区切り（話の間）に合わせられます。「カット」は残りを削除し、7 日間は元に戻せます。「分割」は残りを新しい録音にします。"
+            "value": "末尾をカット"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "자르는 위치는 가장 가까운 구간 사이의 쉼에 맞춰집니다. ‘자르기’는 나머지를 삭제하며 7일 동안 되돌릴 수 있습니다. ‘분할’은 나머지를 새 녹음으로 만듭니다."
+            "value": "뒷부분 자르기"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O corte se ajusta à pausa mais próxima entre trechos. “Cortar” apaga o resto, guardado por 7 dias caso queira recuperá-lo. “Dividir” transforma o resto em uma nova gravação."
+            "value": "Terminar aqui"
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "剪接位置會對齊到最近的段落間停頓。「剪走」會刪走後面嘅內容，保留 7 日可以還原；「拆開」會將後面變成一段新錄音。"
+            "value": "剪掉結尾"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "切点会对齐到最近的段落间停顿。“剪掉”删除后面的内容，保留 7 天可以恢复；“拆分”把后面变成一条新录音。"
+            "value": "剪掉结尾"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "切點會對齊到最近的段落間停頓。「剪掉」刪除後面的內容，保留 7 天可以還原；「拆分」把後面變成一則新錄音。"
+            "value": "剪掉結尾"
           }
         }
       }
     },
-    "Cut Where the Meeting Ended": {
+    "Split Here": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Am Meeting-Ende schneiden"
+            "value": "Hier teilen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cortar donde terminó la reunión"
+            "value": "Dividir aquí"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couper à la fin de la réunion"
+            "value": "Scinder ici"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "会議の終わりでカット"
+            "value": "ここで分割"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "회의가 끝난 곳에서 자르기"
+            "value": "여기서 나누기"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cortar onde a reunião terminou"
+            "value": "Dividir aqui"
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "喺會議完結位置剪"
+            "value": "從這裏拆開"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "切在会议结束处"
+            "value": "从这里拆开"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "切在會議結束處"
+            "value": "從這裡拆開"
           }
         }
       }
     },
-    "Split": {
+    "Remove first %@": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teilen"
+            "value": "Erste %@ entfernen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dividir"
+            "value": "Quitar primeros %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scinder"
+            "value": "Retirer les %@ du début"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "分割"
+            "value": "冒頭 %@ を削除"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "분할"
+            "value": "처음 %@ 삭제"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dividir"
+            "value": "Remover primeiros %@"
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "拆開"
+            "value": "移除開頭 %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拆分"
+            "value": "移除开头 %@"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "拆分"
+            "value": "移除開頭 %@"
           }
         }
       }
     },
-    "Make the rest a new recording": {
+    "Remove last %@": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Den Rest zu einer neuen Aufnahme machen"
+            "value": "Letzte %@ entfernen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Convertir el resto en una grabación nueva"
+            "value": "Quitar últimos %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Faire de la suite un nouvel enregistrement"
+            "value": "Retirer les %@ de fin"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "残りを新しい録音にする"
+            "value": "末尾 %@ を削除"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "나머지를 새 녹음으로 만들기"
+            "value": "마지막 %@ 삭제"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Transformar o resto em uma nova gravação"
+            "value": "Remover últimos %@"
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "將後面變成新錄音"
+            "value": "移除結尾 %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "把后面变成新录音"
+            "value": "移除结尾 %@"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "把後面變成新錄音"
+            "value": "移除結尾 %@"
           }
         }
       }
     },
-    "The end of this recording was split off as a new recording. Undo puts it back, until %@.": {
+    "Move last %@": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Ende dieser Aufnahme wurde als neue Aufnahme abgetrennt. Bis %@ kannst du das widerrufen und es zurückholen."
+            "value": "Letzte %@ abtrennen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El final de esta grabación se separó como una grabación nueva. Hasta el %@ puedes deshacerlo y volver a unirlo."
+            "value": "Separar últimos %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La fin de cet enregistrement a été séparée en un nouvel enregistrement. Vous pouvez annuler pour la remettre jusqu’au %@."
+            "value": "Séparer les %@ de fin"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この録音の終わりを新しい録音として分割しました。%@ までは取り消して元に戻せます。"
+            "value": "末尾 %@ を分割"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 녹음의 끝부분을 새 녹음으로 분할했습니다. %@까지 취소해서 되돌릴 수 있습니다."
+            "value": "마지막 %@ 분리"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O final desta gravação foi separado como uma nova gravação. Até %@ você pode desfazer e juntá-lo de volta."
+            "value": "Separar últimos %@"
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "呢段錄音嘅結尾已經拆開成新錄音。喺 %@ 之前可以撤銷，放返入嚟。"
+            "value": "拆出結尾 %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这条录音的结尾已拆成一条新录音。%@ 前可以撤销，放回原处。"
+            "value": "拆出结尾 %@"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這則錄音的結尾已拆成一則新錄音。%@ 前可以撤銷，放回原處。"
+            "value": "拆出結尾 %@"
+          }
+        }
+      }
+    },
+    "Preview Cut": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnitt anhören"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escuchar el corte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écouter la coupe"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カット位置を試聴"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자르기 미리 듣기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvir trecho do corte"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試聽切點"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试听切点"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試聽切點"
+          }
+        }
+      }
+    },
+    "Remove Cut Line": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnittlinie entfernen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar línea de corte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer la ligne de coupe"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カット線を消す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자르기 선 제거"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover linha de corte"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除切線"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除切线"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除切線"
+          }
+        }
+      }
+    },
+    "Tap a sentence to place a cut line.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tippe auf einen Satz, um eine Schnittlinie zu setzen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca una frase para colocar una línea de corte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez une phrase pour placer une ligne de coupe."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文をタップしてカット線を入れます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "문장을 탭해 자르기 선을 놓으세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em uma frase para inserir uma linha de corte."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點一句話放置切線。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点一句话放置切线。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "點一句話放置切線。"
+          }
+        }
+      }
+    },
+    "Looking for suggested cuts…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnittpunkte werden gesucht …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscando cortes sugeridos…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche de coupes suggérées…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カット候補を検索中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추천 자르기 위치를 찾는 중…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscando sugestões de corte…"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在尋找建議切點…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在查找建议切点…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在尋找建議切點…"
+          }
+        }
+      }
+    },
+    "The meeting may have started here: it gets louder and someone says “%@”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Meeting hat hier vielleicht begonnen: Es wird lauter und jemand sagt „%@“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reunión parece empezar aquí: sube el volumen y alguien dice «%@»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La réunion semble commencer ici : le son monte et quelqu’un dit « %@ »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会議はここで始まったようです。音が大きくなり、「%@」と聞こえます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "회의가 여기서 시작된 것 같아요. 소리가 커지고 누군가 “%@”라고 말합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A reunião parece começar aqui: o volume aumenta e alguém diz “%@”."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會議好像從這裏開始：聲音變大，有人說「%@」。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会议好像从这里开始：声音变大，有人说「%@」。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會議好像從這裡開始：聲音變大，有人說「%@」。"
+          }
+        }
+      }
+    },
+    "The meeting may have ended here: it gets quieter after “%@”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Meeting war hier vielleicht zu Ende: Nach „%@“ wird es leiser."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reunión parece terminar aquí: baja el volumen después de «%@»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La réunion semble se terminer ici : le son baisse après « %@ »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会議はここで終わったようです。「%@」の後で音が小さくなります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "회의가 여기서 끝난 것 같아요. “%@” 뒤에 소리가 작아집니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A reunião parece terminar aqui: o volume diminui após “%@”."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會議好像在這裏結束：「%@」之後聲音變小。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会议好像在这里结束：「%@」之后声音变小。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會議好像在這裡結束：「%@」之後聲音變小。"
+          }
+        }
+      }
+    },
+    "The meeting may have ended here: it gets much quieter after this.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Meeting war hier vielleicht zu Ende: Danach wird es deutlich leiser."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reunión parece terminar aquí: después baja mucho el volumen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La réunion semble se terminer ici : le son baisse nettement ensuite."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会議はここで終わったようです。この後、音がかなり小さくなります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "회의가 여기서 끝난 것 같아요. 이후 소리가 훨씬 작아집니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A reunião parece terminar aqui: o volume cai bastante depois deste ponto."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會議好像在這裏結束：之後聲音明顯變小。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会议好像在这里结束：之后声音明显变小。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "會議好像在這裡結束：之後聲音明顯變小。"
+          }
+        }
+      }
+    },
+    "Removed the first %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die ersten %@ wurden entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se quitaron los primeros %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les %@ du début ont été retirées."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冒頭 %@ を削除しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "처음 %@를 삭제했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os primeiros %@ foram removidos."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已剪掉開頭 %@。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已剪掉开头 %@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已剪掉開頭 %@。"
+          }
+        }
+      }
+    },
+    "Removed the last %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die letzten %@ wurden entfernt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se quitaron los últimos %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les %@ de fin ont été retirées."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "末尾 %@ を削除しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막 %@를 삭제했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os últimos %@ foram removidos."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已剪掉結尾 %@。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已剪掉结尾 %@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已剪掉結尾 %@。"
+          }
+        }
+      }
+    },
+    "Split the last %@ into a new recording.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die letzten %@ wurden zu einer neuen Aufnahme."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los últimos %@ se separaron en una nueva grabación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les %@ de fin forment un nouvel enregistrement."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "末尾 %@ を新しい録音に分割しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막 %@를 새 녹음으로 분리했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os últimos %@ foram separados em uma nova gravação."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已將最後 %@ 拆成新錄音。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已将最后 %@ 拆成新录音。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已將最後 %@ 拆成新錄音。"
+          }
+        }
+      }
+    },
+    "This recording was edited. You can undo this until %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Aufnahme wurde bearbeitet. Du kannst das bis %@ widerrufen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se editó esta grabación. Puedes deshacerlo hasta el %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet enregistrement a été modifié. Vous pouvez annuler jusqu’au %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この録音は編集済みです。%@ まで元に戻せます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "편집된 녹음입니다. %@까지 되돌릴 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta gravação foi editada. Você pode desfazer até %@."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已剪輯這段錄音。可在 %@ 前復原。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已剪辑这段录音。可在 %@ 前撤销。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已剪輯這段錄音。可在 %@ 前復原。"
           }
         }
       }

@@ -1961,13 +1961,14 @@ struct VoiceNoteDetailView: View {
     @State private var searchMatches: [NSRange] = []
     @State private var currentSearchMatch = 0
     @State private var searchJump = 0
-    /// Choosing where the recording should end; the transcript shows what goes.
+    /// Editing the recording at a transcript slice boundary.
     @State private var isChoosingTrim = false
     @State private var trimCut: TranscriptTrimCut?
-    /// Where the talking stopped before a quiet tail, for the audio it was
-    /// measured on (nil when there is no such tail).
-    @State private var meetingEnd: (audioPath: String, lastSpeech: TimeInterval?)?
-    @State private var isFindingMeetingEnd = false
+    @State private var trimHover: (cut: TranscriptTrimCut, action: AudioTrimmer.Action)?
+    @State private var dismissedSuggestions: [TranscriptTrimCut] = []
+    @State private var trimSummary: (audioPath: String, message: String)?
+    @State private var trimSuggestions: (input: TrimSuggestionInput, result: MeetingCutSuggestions)?
+    @State private var isFindingTrimSuggestions = false
     /// Bumped to scroll the transcript to the pending cut.
     @State private var trimJump = 0
     @State private var isTrimming = false
@@ -2274,88 +2275,151 @@ struct VoiceNoteDetailView: View {
             && !trimCuts.isEmpty
     }
 
-    /// The pending cut's removed text, in the transcript as displayed.
-    private var trimmedDisplayRange: NSRange? {
-        guard isChoosingTrim, let trimCut, let spans = speakerPlaybackSpans else { return nil }
-        let kept = TranscriptTrim.keptLength(of: trimCut, spans: spans)
+    private struct TrimSuggestionInput: Equatable {
+        let transcript: SpeakerPresentationInput
+        let duration: TimeInterval
+    }
+
+    private var trimSuggestionInput: TrimSuggestionInput? {
+        guard isChoosingTrim, trimSpans != nil else { return nil }
+        return TrimSuggestionInput(transcript: speakerPresentationInput, duration: trimDuration)
+    }
+
+    private func cutDisplayLocation(_ cut: TranscriptTrimCut, spans: [TranscriptSpan]) -> Int {
+        let kept = TranscriptTrim.keptLength(of: cut, spans: spans)
         let total = (note.transcription as NSString).length
-        guard kept < total else { return nil }
-        guard let speakerPresentation else { return NSRange(location: kept, length: total - kept) }
-        return speakerPresentation.trimmedDisplayRange(fromSource: kept, sourceLength: total)
+        guard let speakerPresentation else { return kept }
+        return speakerPresentation.trimmedDisplayRange(fromSource: kept, sourceLength: total)?.location
+            ?? (speakerPresentation.text as NSString).length
+    }
+
+    private var trimmedDisplayRange: NSRange? {
+        guard isChoosingTrim, let trimHover, let spans = trimSpans else { return nil }
+        let location = cutDisplayLocation(trimHover.cut, spans: spans)
+        let total = ((speakerPresentation?.text ?? note.displayTranscription) as NSString).length
+        if trimHover.action == .start {
+            return NSRange(location: 0, length: location)
+        }
+        return NSRange(location: location, length: max(0, total - location))
     }
 
     private var pickTrimTime: ((TimeInterval) -> Void)? {
         guard isChoosingTrim else { return nil }
-        return { time in pickTrim(near: time) }
-    }
-
-    private func pickTrim(near time: TimeInterval) {
-        guard !isTrimming, let spans = speakerPlaybackSpans else { return }
-        trimCut = TranscriptTrim.nearestCut(to: time, in: trimCuts, spans: spans)
-    }
-
-    /// The cut right after the meeting's last words, when the recording goes
-    /// on much quieter after them.
-    private var meetingEndCut: TranscriptTrimCut? {
-        guard let meetingEnd, meetingEnd.audioPath == note.audioFilePath, let time = meetingEnd.lastSpeech else {
-            return nil
+        return { time in
+            guard !isTrimming, let spans = trimSpans else { return }
+            trimHover = nil
+            trimCut = TranscriptTrim.nearestCut(to: time, in: trimCuts, spans: spans)
+            if trimCut != nil { trimJump += 1 }
         }
-        return MeetingEnd.cut(keeping: time, in: trimCuts)
     }
 
-    private func showTrimCut(_ cut: TranscriptTrimCut?) {
-        trimCut = cut
-        if cut != nil { trimJump += 1 }
+    private var cutLines: [TranscriptCutLine] {
+        guard isChoosingTrim, let spans = trimSpans else { return [] }
+        func line(_ cut: TranscriptTrimCut, suggestion: String? = nil) -> TranscriptCutLine {
+            TranscriptCutLine(cut: cut, location: cutDisplayLocation(cut, spans: spans),
+                              removedBefore: formatTime(cut.time),
+                              removedAfter: formatTime(max(0, trimDuration - cut.time)),
+                              hasFollowingText: cut.keptSpans < spans.count,
+                              suggestion: suggestion, isBusy: isTrimming || !canTrim)
+        }
+        if let trimCut { return [line(trimCut)] }
+        guard let trimSuggestions, trimSuggestions.input == trimSuggestionInput else { return [] }
+        var lines: [TranscriptCutLine] = []
+        if let start = trimSuggestions.result.start, let phrase = start.phrase,
+           !dismissedSuggestions.contains(start.cut) {
+            lines.append(line(start.cut, suggestion: String(localized:
+                "The meeting may have started here: it gets louder and someone says “\(phrase)”."
+            )))
+        }
+        if let end = trimSuggestions.result.end, !dismissedSuggestions.contains(end.cut),
+           !lines.contains(where: { $0.cut == end.cut }) {
+            let reason = end.phrase.map { phrase in
+                String(localized: "The meeting may have ended here: it gets quieter after “\(phrase)”.")
+            } ?? String(localized: "The meeting may have ended here: it gets much quieter after this.")
+            lines.append(line(end.cut, suggestion: reason))
+        }
+        return lines
+    }
+
+    private func hoverCut(_ line: TranscriptCutLine, action: AudioTrimmer.Action, entered: Bool) {
+        if entered {
+            guard !isTrimming, cutLines.contains(line) else { return }
+            trimHover = (line.cut, action)
+        } else if trimHover?.cut == line.cut, trimHover?.action == action {
+            trimHover = nil
+        }
+    }
+
+    private func previewCut(_ line: TranscriptCutLine) {
+        audioPlayer.seek(to: max(0, line.cut.time - 5))
+        audioPlayer.play()
+    }
+
+    private func removeCut(_ line: TranscriptCutLine) {
+        trimHover = nil
+        if trimCut == nil {
+            dismissedSuggestions.append(line.cut)
+        } else {
+            trimCut = nil
+            trimJump += 1
+        }
     }
 
     private func beginChoosingTrim() {
         trimCut = nil
+        trimHover = nil
+        dismissedSuggestions = []
         isChoosingTrim = true
-        let audioPath = note.audioFilePath
-        if meetingEnd?.audioPath == audioPath {
-            showTrimCut(meetingEndCut)
-            return
-        }
-        isFindingMeetingEnd = true
-        Task { @MainActor in
-            defer { isFindingMeetingEnd = false }
-            var lastSpeech: TimeInterval?
-            if let url = await CloudStorageManager.shared.prepareFileForReading(at: audioPath) {
-                lastSpeech = try? await Task.detached(priority: .userInitiated) {
-                    MeetingEnd.lastSpeech(in: try MeetingEnd.loudness(of: url))
-                }.value
-            }
-            meetingEnd = (audioPath, lastSpeech)
-            guard isChoosingTrim, trimCut == nil, note.audioFilePath == audioPath else { return }
-            showTrimCut(meetingEndCut)
-        }
+        trimJump += 1
     }
 
     private func endChoosingTrim() {
         isChoosingTrim = false
+        isFindingTrimSuggestions = false
         trimCut = nil
+        trimHover = nil
+    }
+
+    private func findTrimSuggestions() async {
+        guard let input = trimSuggestionInput, let spans = trimSpans,
+              trimSuggestions?.input != input else {
+            isFindingTrimSuggestions = false
+            return
+        }
+        let cuts = trimCuts
+        isFindingTrimSuggestions = true
+        defer { if !Task.isCancelled { isFindingTrimSuggestions = false } }
+        guard let url = await CloudStorageManager.shared.prepareFileForReading(at: input.transcript.audioPath),
+              !Task.isCancelled else { return }
+        let text = input.transcript.text
+        let scan = Task.detached(priority: .userInitiated) {
+            MeetingCutSuggestions.find(in: try MeetingEnd.loudness(of: url), text: text, spans: spans, cuts: cuts)
+        }
+        let result = try? await withTaskCancellationHandler {
+            try await scan.value
+        } onCancel: {
+            scan.cancel()
+        }
+        guard !Task.isCancelled, trimSuggestionInput == input, let result else { return }
+        trimSuggestions = (input, result)
+        if trimCut == nil { trimJump += 1 }
     }
 
     private func refreshTrimUndo() {
         trimUndoRecord = AudioTrimmer.undoRecord(for: note)
     }
 
-    /// Whether the pending cut leaves text to start a new recording with.
-    private var canSplit: Bool {
-        guard let trimCut, let spans = speakerPlaybackSpans else { return false }
-        return trimCut.keptSpans < spans.count
-    }
-
-    private func performTrim(splitOff: Bool = false) {
-        guard let cut = trimCut, canTrim, !isTrimming, !splitOff || canSplit else { return }
+    private func performTrim(_ line: TranscriptCutLine, action: AudioTrimmer.Action) {
+        guard canTrim, !isTrimming, cutLines.contains(line), action == .end || line.hasFollowingText else { return }
         isTrimming = true
+        trimHover = nil
         audioPlayer.pause()
         let trimmedNote = note
         Task { @MainActor in
             defer { isTrimming = false }
             do {
                 let service = transcriptionService
-                try await AudioTrimmer.trim(trimmedNote, at: cut, splitOff: splitOff) {
+                try await AudioTrimmer.trim(trimmedNote, at: line.cut, action: action) {
                     !service.isLocallyTranscribing(trimmedNote) && !service.isQueuedForLocalTranscription(trimmedNote)
                         && !service.isTranscribingOnAnotherDevice(trimmedNote)
                 }
@@ -2363,6 +2427,12 @@ struct VoiceNoteDetailView: View {
                 transcriptionService.segmentProgressStore.delete(for: trimmedNote.id)
                 transcriptionService.segmentProgressStore.removeWorkingCopy(for: trimmedNote.id)
                 guard trimmedNote.id == note.id else { return }
+                let message: String = switch action {
+                case .start: String(localized: "Removed the first \(line.removedBefore).")
+                case .end: String(localized: "Removed the last \(line.removedAfter).")
+                case .split: String(localized: "Split the last \(line.removedAfter) into a new recording.")
+                }
+                trimSummary = (trimmedNote.audioFilePath, message)
                 endChoosingTrim()
                 refreshTrimUndo()
             } catch {
@@ -2375,6 +2445,7 @@ struct VoiceNoteDetailView: View {
         audioPlayer.pause()
         do {
             try AudioTrimmer.undo(note)
+            trimSummary = nil
         } catch {
             trimError = error.localizedDescription
         }
@@ -2396,108 +2467,9 @@ struct VoiceNoteDetailView: View {
         }
         .buttonStyle(.plain)
         .disabled(isTrimming)
-        .help("Trim End")
-        .accessibilityLabel("Trim End")
-        .accessibilityIdentifier("TrimEndButton")
-    }
-
-    private var trimSummary: String {
-        guard let trimCut else {
-            if isFindingMeetingEnd { return String(localized: "Looking for where the meeting ended…") }
-            return String(localized: "Tap the first sentence to remove. It and everything after it will be removed.")
-        }
-        let kept = formatTime(trimCut.time)
-        let removed = formatTime(max(0, trimDuration - trimCut.time))
-        return String(localized: "Keeps the first \(kept) and removes the last \(removed).")
-    }
-
-    private var trimBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(trimSummary)
-                .font(.subheadline.weight(.medium))
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("TrimSummary")
-            if let meetingEndCut, trimCut == meetingEndCut {
-                Text("It gets much quieter after \(formatTime(meetingEndCut.time)), so the meeting probably ended there. Tap another sentence to cut somewhere else.")
-                    .font(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("TrimMeetingEndNote")
-            }
-            Text("Cuts snap to the nearest pause between passages. Trim deletes the rest, kept for 7 days in case you want it back. Split makes the rest a new recording.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            WrappingFlowLayout(horizontalSpacing: 8, verticalSpacing: 8) {
-                if let meetingEndCut, trimCut != meetingEndCut, !isTrimming {
-                    Button {
-                        showTrimCut(meetingEndCut)
-                    } label: {
-                        Label("Cut Where the Meeting Ended", systemImage: "flag.checkered")
-                    }
-                    .accessibilityIdentifier("TrimAtMeetingEnd")
-                }
-                Button {
-                    pickTrim(near: audioPlayer.currentTime)
-                    trimJump += 1
-                } label: {
-                    Label("Cut at Playhead", systemImage: "waveform.path")
-                }
-                .disabled(audioPlayer.currentTime <= 0 || isTrimming)
-                .accessibilityIdentifier("TrimAtPlayhead")
-                if let spans = speakerPlaybackSpans,
-                   let afterWords = TranscriptTrim.afterLastWords(in: trimCuts, spans: spans), !isTrimming {
-                    Button {
-                        showTrimCut(afterWords)
-                    } label: {
-                        Label("Cut After Last Words", systemImage: "text.append")
-                    }
-                    .accessibilityIdentifier("TrimAfterLastWords")
-                }
-                Button {
-                    guard let trimCut else { return }
-                    audioPlayer.seek(to: max(0, trimCut.time - 5))
-                    audioPlayer.play()
-                } label: {
-                    Label("Listen to Cut", systemImage: "play.circle")
-                }
-                .disabled(trimCut == nil)
-                .accessibilityIdentifier("TrimListen")
-            }
-            .font(.footnote.weight(.medium))
-            .buttonStyle(.bordered)
-            HStack {
-                if isTrimming { ProgressView().controlSize(.small) }
-                Spacer()
-                Button("Cancel", action: endChoosingTrim)
-                    .buttonStyle(.bordered)
-                    .disabled(isTrimming)
-                    .accessibilityIdentifier("TrimCancel")
-                Button("Split") { performTrim(splitOff: true) }
-                    .buttonStyle(.bordered)
-                    .disabled(!canSplit || isTrimming || !canTrim)
-                    .help("Make the rest a new recording")
-                    .accessibilityIdentifier("TrimSplit")
-                Button("Trim", role: .destructive) { performTrim() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
-                    .disabled(trimCut == nil || isTrimming || !canTrim)
-                    .accessibilityIdentifier("TrimConfirm")
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: 560, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: VoicelyTheme.cornerLarge, style: .continuous)
-                .fill(VoicelyTheme.surface)
-                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: VoicelyTheme.cornerLarge, style: .continuous)
-                .stroke(VoicelyTheme.subtleBorder, lineWidth: 1)
-        )
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
-        .accessibilityIdentifier("TrimBar")
+        .help("Trim Recording")
+        .accessibilityLabel("Trim Recording")
+        .accessibilityIdentifier("TrimRecordingButton")
     }
 
     @ViewBuilder
@@ -2507,15 +2479,15 @@ struct VoiceNoteDetailView: View {
                 Image(systemName: "scissors")
                     .foregroundStyle(.secondary)
                 Group {
-                    if record.splitNotes?.isEmpty == false {
-                        Text("The end of this recording was split off as a new recording. Undo puts it back, until \(record.expiresAt.formatted(date: .abbreviated, time: .omitted)).")
+                    if let trimSummary, trimSummary.audioPath == record.trimmedAudioPath {
+                        Text(trimSummary.message)
                     } else {
-                        Text("The end of this recording was trimmed. You can undo this until \(record.expiresAt.formatted(date: .abbreviated, time: .omitted)).")
+                        Text("This recording was edited. You can undo this until \(record.expiresAt.formatted(date: .abbreviated, time: .omitted)).")
                     }
                 }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Button("Undo Trim", action: undoTrim)
                     .font(.footnote.weight(.medium))
@@ -2584,9 +2556,7 @@ struct VoiceNoteDetailView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if isChoosingTrim {
-                trimBar
-            } else if !searchQuery.isEmpty, !isEditing, !searchMatches.isEmpty || titleMatchesSearch {
+            if !isChoosingTrim, !searchQuery.isEmpty, !isEditing, !searchMatches.isEmpty || titleMatchesSearch {
                 SearchMatchBar(
                     current: currentSearchMatch,
                     count: searchMatches.count,
@@ -2638,10 +2608,14 @@ struct VoiceNoteDetailView: View {
         } message: {
             Text(trimError ?? "")
         }
+        .task(id: trimSuggestionInput) { await findTrimSuggestions() }
         .onChange(of: canTrim) { _, can in
             if !can, isChoosingTrim, !isTrimming { endChoosingTrim() }
         }
-        .onChange(of: note.audioFilePath) { _, _ in refreshTrimUndo() }
+        .onChange(of: note.audioFilePath) { _, _ in
+            if !isTrimming { endChoosingTrim() }
+            refreshTrimUndo()
+        }
         .confirmationDialog(
             "Re-transcribe this note?",
             isPresented: $showingRetranscribeConfirmation,
@@ -3455,6 +3429,13 @@ struct VoiceNoteDetailView: View {
             .padding(.bottom, 8)
         }
 
+        if isChoosingTrim {
+            Text(isFindingTrimSuggestions && cutLines.isEmpty ? "Looking for suggested cuts…" : "Tap a sentence to place a cut line.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("TrimPrompt")
+        }
+
         if isEditing {
             TextEditor(text: $editedTranscription)
                 .font(.body)
@@ -3477,6 +3458,11 @@ struct VoiceNoteDetailView: View {
                 onBeginSpeakerRename: canEditSpeakerNames && !isChoosingTrim ? startInlineSpeakerRename : nil,
                 onSpeakerRenameError: { speakerRenameError = $0.localizedDescription },
                 trimmedRange: trimmedDisplayRange,
+                cutLines: cutLines,
+                onCutAction: performTrim,
+                onCutHover: hoverCut,
+                onCutPreview: previewCut,
+                onCutRemove: removeCut,
                 trimJump: trimJump,
                 onPickTrimTime: pickTrimTime,
                 onSeek: { time in
@@ -3498,6 +3484,11 @@ struct VoiceNoteDetailView: View {
                 currentSearchIndex: searchMatches.isEmpty ? nil : currentSearchMatch,
                 searchJump: searchJump,
                 trimmedRange: trimmedDisplayRange,
+                cutLines: cutLines,
+                onCutAction: performTrim,
+                onCutHover: hoverCut,
+                onCutPreview: previewCut,
+                onCutRemove: removeCut,
                 trimJump: trimJump,
                 onPickTrimTime: pickTrimTime,
                 onSeek: { time in

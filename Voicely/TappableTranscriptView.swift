@@ -16,6 +16,8 @@ import UIKit
 /// thousands of characters: one attributed string with an in-place highlight
 /// stays cheap where thousands of SwiftUI views would not.
 struct TappableTranscriptView: UIViewRepresentable {
+    @Environment(\.locale) private var locale
+
     struct SpeakerRenameSession {
         let initialName: String
         let defaultName: String
@@ -38,7 +40,12 @@ struct TappableTranscriptView: UIViewRepresentable {
     var onSpeakerRenameError: ((Error) -> Void)?
     /// Text a pending trim would remove, struck through. A display range.
     var trimmedRange: NSRange?
-    /// Bumped to scroll to the start of `trimmedRange`.
+    var cutLines: [TranscriptCutLine] = []
+    var onCutAction: ((TranscriptCutLine, AudioTrimmer.Action) -> Void)?
+    var onCutHover: ((TranscriptCutLine, AudioTrimmer.Action, Bool) -> Void)?
+    var onCutPreview: ((TranscriptCutLine) -> Void)?
+    var onCutRemove: ((TranscriptCutLine) -> Void)?
+    /// Bumped to scroll to the first cut line.
     var trimJump = 0
     /// Set while choosing where to trim: a tap reports the estimated start
     /// of the sentence under it instead of seeking.
@@ -78,8 +85,16 @@ struct TappableTranscriptView: UIViewRepresentable {
         context.coordinator.onBeginSpeakerRename = onBeginSpeakerRename
         context.coordinator.onSpeakerRenameError = onSpeakerRenameError
         context.coordinator.onPickTrimTime = onPickTrimTime
+        let isSelectable = onPickTrimTime == nil
+        if surface.textView.isSelectable != isSelectable {
+            surface.textView.isSelectable = isSelectable
+        }
+        context.coordinator.onCutAction = onCutAction
+        context.coordinator.onCutHover = onCutHover
+        context.coordinator.onCutPreview = onCutPreview
+        context.coordinator.onCutRemove = onCutRemove
         context.coordinator.apply(text: text, spans: spans, speakerPresentation: speakerPresentation,
-                                  trimmedRange: trimmedRange, currentTime: currentTime,
+                                  trimmedRange: trimmedRange, cutLines: cutLines, locale: locale, currentTime: currentTime,
                                   followsPlayback: followsPlayback)
         context.coordinator.applySearch(ranges: searchRanges, current: currentSearchIndex, jump: searchJump)
         context.coordinator.applyTrimJump(trimJump)
@@ -91,6 +106,7 @@ struct TappableTranscriptView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: TranscriptSurface, coordinator: Coordinator) {
+        coordinator.removeCutControls()
         coordinator.cancelSpeakerRename()
         coordinator.stopWatchingPage()
     }
@@ -104,11 +120,30 @@ struct TappableTranscriptView: UIViewRepresentable {
         var onSpeakerRenameError: ((Error) -> Void)?
         var onPickTrimTime: ((TimeInterval) -> Void)?
 
+        var onCutAction: ((TranscriptCutLine, AudioTrimmer.Action) -> Void)?
+        var onCutHover: ((TranscriptCutLine, AudioTrimmer.Action, Bool) -> Void)?
+        var onCutPreview: ((TranscriptCutLine) -> Void)?
+        var onCutRemove: ((TranscriptCutLine) -> Void)?
+
+        private struct CutControl {
+            let location: Int
+            let host: UIHostingController<AnyView>
+            var insertion: TranscriptCutInsertion?
+        }
+
+        private var cutControls: [CutControl] = []
+        private var builtCutLines: [TranscriptCutLine] = []
+        private var cutLocale: Locale?
+        private var cutLayoutWidth: CGFloat = 0
+        private var needsCutLayout = false
+
         private var builtText = ""
         private var builtSpans: [TranscriptSpan] = []
         private var builtSpeakers: SpeakerTranscriptPresentation?
         private var builtTrim: NSRange?
         private var units: [TranscriptUnit] = []
+        private var playbackTime: TimeInterval?
+        private var savedSearch: ([NSRange], Int?)?
         private var measured: (width: CGFloat, height: CGFloat)?
         private var highlightedIndex: Int?
         /// The tapped sentence stays lit while playback runs up to it from the
@@ -156,12 +191,14 @@ struct TappableTranscriptView: UIViewRepresentable {
         /// Rebuilds the text only when the transcript changes; otherwise only
         /// moves the highlight. Runs about ten times a second during playback.
         func apply(text: String, spans: [TranscriptSpan], speakerPresentation: SpeakerTranscriptPresentation?,
-                   trimmedRange: NSRange?, currentTime: TimeInterval?, followsPlayback: Bool) {
+                   trimmedRange: NSRange?, cutLines: [TranscriptCutLine], locale: Locale, currentTime: TimeInterval?, followsPlayback: Bool) {
             guard let textView else { return }
             let displayText = speakerPresentation?.text ?? text
             let canRename = onBeginSpeakerRename != nil && speakerPresentation?.editableHeadings.isEmpty == false
+            let cutLinesChanged = cutLines != builtCutLines || (!cutLines.isEmpty && locale != cutLocale)
+            if cutLinesChanged { replaceCutControls(cutLines, locale: locale) }
             if displayText != builtText || spans != builtSpans || speakerPresentation != builtSpeakers
-                || canRename != renameEnabled || trimmedRange != builtTrim {
+                || canRename != renameEnabled || trimmedRange != builtTrim || cutLinesChanged {
                 cancelSpeakerRename()
                 renameEnabled = canRename
                 rebuild(text: displayText, spans: spans, speakerPresentation: speakerPresentation,
@@ -169,6 +206,7 @@ struct TappableTranscriptView: UIViewRepresentable {
             }
             let scrubbingEnded = followsPlayback && !self.followsPlayback
             self.followsPlayback = followsPlayback
+            playbackTime = currentTime
             updateHighlight(for: currentTime)
             if scrubbingEnded, let highlightedIndex {
                 scrollToUnit(highlightedIndex, in: textView)
@@ -176,6 +214,7 @@ struct TappableTranscriptView: UIViewRepresentable {
         }
 
         func applySearch(ranges: [NSRange], current: Int?, jump: Int) {
+            savedSearch = (ranges, current)
             let rangesChanged = ranges != sourceSearchRanges
             if rangesChanged {
                 sourceSearchRanges = ranges
@@ -205,11 +244,13 @@ struct TappableTranscriptView: UIViewRepresentable {
         /// Shows the last kept words above the first removed ones.
         private func performPendingTrimJump(retries: Int) {
             guard pendingTrimJump, let textView else { return }
-            guard let builtTrim, builtTrim.length > 0 else {
+            guard let marker = cutControls.first?.insertion else {
                 pendingTrimJump = false
                 return
             }
-            if scroll(to: NSRange(location: builtTrim.location, length: 1), in: textView, force: true) {
+            if !needsCutLayout,
+               scroll(to: NSRange(location: marker.attachmentLocation, length: 1),
+                      in: textView, force: true, alreadyMapped: true) {
                 pendingTrimJump = false
                 autoScrollPausedUntil = Date().addingTimeInterval(4)
             } else if retries > 0 {
@@ -226,6 +267,9 @@ struct TappableTranscriptView: UIViewRepresentable {
             }
             if widthChanged || needsRenameLayout {
                 layoutSpeakerControls()
+            }
+            if !cutControls.isEmpty, widthChanged || needsCutLayout {
+                layoutCutControls()
             }
             performPendingSearchJump(retries: 0)
             performPendingTrimJump(retries: 0)
@@ -269,7 +313,14 @@ struct TappableTranscriptView: UIViewRepresentable {
 
         private func addRects(for range: NSRange, in textView: UITextView, to path: CGMutablePath) {
             let layoutManager = textView.layoutManager
-            let glyphRange = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            for laidOutRange in laidOutRanges(for: range) {
+                let glyphRange = layoutManager.glyphRange(forCharacterRange: laidOutRange, actualCharacterRange: nil)
+                addGlyphRects(for: glyphRange, in: textView, to: path)
+            }
+        }
+
+        private func addGlyphRects(for glyphRange: NSRange, in textView: UITextView, to path: CGMutablePath) {
+            let layoutManager = textView.layoutManager
             let inset = textView.textContainerInset
             layoutManager.enumerateEnclosingRects(
                 forGlyphRange: glyphRange,
@@ -283,6 +334,14 @@ struct TappableTranscriptView: UIViewRepresentable {
         /// Playback updates the view about ten times a second, and measuring a
         /// long transcript takes far longer than that allows.
         func height(for width: CGFloat, in textView: UITextView) -> CGFloat {
+            if !cutControls.isEmpty, cutLayoutWidth != width {
+                cutLayoutWidth = width
+                // Re-measure the hosted rows when a button wraps onto another line.
+                rebuild(text: builtText, spans: builtSpans, speakerPresentation: builtSpeakers,
+                        trimmedRange: builtTrim, in: textView)
+                if let ranges = savedSearch { applySearch(ranges: ranges.0, current: ranges.1, jump: searchJump) }
+                updateHighlight(for: playbackTime)
+            }
             if let measured, measured.width == width { return measured.height }
             let fitted = textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
             measured = (width, fitted.height)
@@ -341,6 +400,7 @@ struct TappableTranscriptView: UIViewRepresentable {
                     .strikethroughColor: UIColor.systemRed.withAlphaComponent(0.6)
                 ], range: trimmedRange)
             }
+            insertCutSpaces(into: formatted, displayText: text)
             textView.attributedText = formatted
             // New text leaves the caret at its end, and the page would scroll there.
             textView.selectedRange = NSRange(location: 0, length: 0)
@@ -358,6 +418,87 @@ struct TappableTranscriptView: UIViewRepresentable {
             redrawHighlight()
             redrawSearch()
             replaceSpeakerControls(editableHeadings, in: text)
+            needsCutLayout = !cutControls.isEmpty
+            surface?.setNeedsLayout()
+        }
+
+        // MARK: Inline cut lines
+
+        func removeCutControls() {
+            for control in cutControls {
+                control.host.willMove(toParent: nil)
+                control.host.view.removeFromSuperview()
+                control.host.removeFromParent()
+            }
+            cutControls.removeAll()
+        }
+
+        private func replaceCutControls(_ lines: [TranscriptCutLine], locale: Locale) {
+            removeCutControls()
+            builtCutLines = lines
+            cutLocale = locale
+            guard let surface else { return }
+            for line in lines.sorted(by: { $0.location < $1.location }) {
+                let row = TranscriptCutLineRow(
+                    line: line,
+                    onAction: { [weak self] in self?.onCutAction?(line, $0) },
+                    onHover: { [weak self] in self?.onCutHover?(line, $0, $1) },
+                    onPreview: { [weak self] in self?.onCutPreview?(line) },
+                    onRemove: { [weak self] in self?.onCutRemove?(line) }
+                )
+                let host = UIHostingController(rootView: AnyView(row.environment(\.locale, locale)))
+                host.safeAreaRegions = []
+                host.view.backgroundColor = .clear
+                surface.controls.addSubview(host.view)
+                cutControls.append(CutControl(location: line.location, host: host))
+            }
+        }
+
+        private func insertCutSpaces(into formatted: NSMutableAttributedString, displayText: String) {
+            let display = displayText as NSString
+            var offset = 0
+            for index in cutControls.indices {
+                let location = cutControls[index].location
+                guard (0...display.length).contains(location) else { continue }
+                let width = cutLayoutWidth > 0 ? cutLayoutWidth : 320
+                let host = cutControls[index].host
+                let height = ceil(host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+                let attachment = NSTextAttachment()
+                attachment.bounds = CGRect(x: 0, y: 0, width: 1, height: max(1, height))
+                let atLineStart = location == 0 || [10, 13].contains(display.character(at: location - 1))
+                let prefix = atLineStart ? "" : "\n"
+                let suffix = location == display.length ? "" : "\n"
+                let gap = NSMutableAttributedString(string: prefix)
+                gap.append(NSAttributedString(attachment: attachment))
+                gap.append(NSAttributedString(string: suffix))
+                let insertion = TranscriptCutInsertion(location: location, length: gap.length,
+                                                       attachmentLocation: location + offset + prefix.utf16.count)
+                cutControls[index].insertion = insertion
+                formatted.insert(gap, at: location + offset)
+                offset += gap.length
+            }
+        }
+
+        private func layoutCutControls() {
+            guard let surface, let textView, surface.bounds.width > 0 else { return }
+            let layout = textView.layoutManager
+            for control in cutControls {
+                guard let insertion = control.insertion else { continue }
+                if control.host.parent == nil, let owner = surface.owningViewController {
+                    owner.addChild(control.host)
+                    control.host.didMove(toParent: owner)
+                }
+                let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: insertion.attachmentLocation, length: 1),
+                                               actualCharacterRange: nil)
+                let rect = layout.boundingRect(forGlyphRange: glyphs, in: textView.textContainer)
+                control.host.view.frame = CGRect(x: 0, y: rect.minY + textView.textContainerInset.top,
+                                                width: surface.bounds.width, height: rect.height)
+            }
+            needsCutLayout = false
+        }
+
+        private func laidOutRanges(for range: NSRange) -> [NSRange] {
+            TranscriptCutInsertion.laidOutRanges(for: range, inserting: cutControls.compactMap(\.insertion))
         }
 
         // MARK: Speaker rename
@@ -513,12 +654,13 @@ struct TappableTranscriptView: UIViewRepresentable {
         /// the pauses that hold playback's auto-scroll back. Returns false
         /// when the page was not ready to scroll.
         @discardableResult
-        private func scroll(to range: NSRange, in textView: UITextView, force: Bool) -> Bool {
+        private func scroll(to range: NSRange, in textView: UITextView, force: Bool, alreadyMapped: Bool = false) -> Bool {
             guard let page = watchedPage(of: textView), textView.bounds.height > 0, page.bounds.height > 0 else { return false }
             guard activeRename == nil else { return false }
             guard force || (followsPlayback && Date() >= autoScrollPausedUntil) else { return true }
             let layoutManager = textView.layoutManager
-            let glyphRange = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard let first = alreadyMapped ? range : laidOutRanges(for: range).first else { return false }
+            let glyphRange = layoutManager.glyphRange(forCharacterRange: first, actualCharacterRange: nil)
             var rect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textView.textContainer)
             rect.origin.y += textView.textContainerInset.top
             let target = textView.convert(rect, to: page)
@@ -549,7 +691,10 @@ struct TappableTranscriptView: UIViewRepresentable {
             // Taps below the last line resolve to the last glyph; ignore them.
             let lineRect = layoutManager.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
             guard point.y <= lineRect.maxY else { return }
-            let location = layoutManager.characterIndexForGlyph(at: glyphIndex)
+            let character = layoutManager.characterIndexForGlyph(at: glyphIndex)
+            guard let location = TranscriptCutInsertion.displayLocation(
+                for: character, inserting: cutControls.compactMap(\.insertion)
+            ) else { return }
             guard let index = TranscriptTimeline.unitIndex(containing: location, in: units) else { return }
             if let onPickTrimTime {
                 onPickTrimTime(units[index].start)
@@ -604,6 +749,15 @@ final class TranscriptSurface: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("Use init(frame:)") }
+
+    fileprivate var owningViewController: UIViewController? {
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let controller = current as? UIViewController { return controller }
+            responder = current.next
+        }
+        return nil
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

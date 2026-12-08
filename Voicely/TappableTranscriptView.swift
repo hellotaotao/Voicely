@@ -158,7 +158,7 @@ struct TappableTranscriptView: UIViewRepresentable {
 
         private struct RenameControl {
             let heading: SpeakerTranscriptPresentation.EditableHeading
-            let button: UIButton
+            let button: TranscriptSpeakerPencilButton
         }
         private struct ActiveRename {
             let index: Int
@@ -170,6 +170,8 @@ struct TappableTranscriptView: UIViewRepresentable {
         private var activeRename: ActiveRename?
         private var needsRenameLayout = false
         private let renameSide: CGFloat = ProcessInfo.processInfo.isMacCatalystApp ? 30 : 44
+        /// Fits the editor into the name's line and the space above it.
+        private var renameEditorHeight: CGFloat { min(renameSide, 36) }
 
         private let highlightColor = UIColor(VoicelyTheme.accent).withAlphaComponent(0.22)
         let highlightLayer = CAShapeLayer()
@@ -374,23 +376,38 @@ struct TappableTranscriptView: UIViewRepresentable {
                     .baselineOffset: (UIFont.preferredFont(forTextStyle: .body).capHeight - tagFont.capHeight) / 2
                 ], range: range)
             }
+            // A name sits close to the words it introduces; the blank line
+            // before it is shortened so turns read as groups, not as gaps.
+            let headingParagraph = NSMutableParagraphStyle()
+            headingParagraph.lineSpacing = 4
+            let blankParagraph = NSMutableParagraphStyle()
+            blankParagraph.minimumLineHeight = 10
+            blankParagraph.maximumLineHeight = 10
+            let display = text as NSString
             for heading in speakerPresentation?.headings ?? [] {
                 formatted.addAttributes([.font: headingFont, .foregroundColor: UIColor.secondaryLabel], range: heading)
+                // Style the whole paragraph, including its terminating newline;
+                // no character or placeholder is inserted in the transcript.
+                formatted.addAttribute(.paragraphStyle, value: headingParagraph,
+                                       range: NSRange(location: heading.location, length: heading.length + 1))
+                if heading.location >= 2, display.character(at: heading.location - 1) == 10,
+                   display.character(at: heading.location - 2) == 10 {
+                    formatted.addAttribute(.paragraphStyle, value: blankParagraph,
+                                           range: NSRange(location: heading.location - 1, length: 1))
+                }
             }
             let editableHeadings = renameEnabled ? speakerPresentation?.editableHeadings ?? [] : []
             if !editableHeadings.isEmpty {
                 let rtl = textView.effectiveUserInterfaceLayoutDirection == .rightToLeft
-                let headingParagraph = NSMutableParagraphStyle()
-                headingParagraph.lineSpacing = paragraph.lineSpacing
-                headingParagraph.minimumLineHeight = renameSide
-                headingParagraph.tailIndent = -(renameSide + 2)
-                headingParagraph.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
-                headingParagraph.alignment = rtl ? .right : .left
+                let editableParagraph = NSMutableParagraphStyle()
+                editableParagraph.setParagraphStyle(headingParagraph)
+                // Leaves room for the pencil after a name that fills the line.
+                editableParagraph.tailIndent = -(renameSide + 2)
+                editableParagraph.baseWritingDirection = rtl ? .rightToLeft : .leftToRight
+                editableParagraph.alignment = rtl ? .right : .left
                 for heading in editableHeadings {
-                    // Style the whole paragraph, including its terminating newline;
-                    // no character or placeholder is inserted in the transcript.
                     let range = NSRange(location: heading.range.location, length: heading.range.length + 1)
-                    formatted.addAttribute(.paragraphStyle, value: headingParagraph, range: range)
+                    formatted.addAttribute(.paragraphStyle, value: editableParagraph, range: range)
                 }
             }
             if let trimmedRange, trimmedRange.length > 0, NSMaxRange(trimmedRange) <= formatted.length {
@@ -510,7 +527,7 @@ struct TappableTranscriptView: UIViewRepresentable {
             let string = text as NSString
             for (index, heading) in headings.enumerated() {
                 let name = string.substring(with: heading.range)
-                let button = UIButton(type: .system)
+                let button = TranscriptSpeakerPencilButton(type: .system)
                 button.tag = index
                 button.tintColor = .secondaryLabel
                 button.setImage(UIImage(systemName: "pencil", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13)),
@@ -549,17 +566,29 @@ struct TappableTranscriptView: UIViewRepresentable {
                 if let activeRename, activeRename.index == index {
                     let firstLine = manager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
                         .offsetBy(dx: inset.left, dy: inset.top)
-                    activeRename.editor.frame = CGRect(x: lane.minX, y: firstLine.minY, width: lane.width,
-                                                       height: max(renameSide, lastLine.maxY - firstLine.minY))
+                    // Grows upward into the space above the name, never over the words below.
+                    let top = min(firstLine.minY, lastLine.maxY - renameEditorHeight)
+                    activeRename.editor.frame = CGRect(x: lane.minX, y: top, width: lane.width,
+                                                       height: lastLine.maxY - top)
                     control.button.isHidden = true
                 } else {
                     let used = manager.lineFragmentUsedRect(forGlyphAt: lastGlyph, effectiveRange: nil)
                         .offsetBy(dx: inset.left, dy: inset.top)
+                    let baseline = lastLine.minY + manager.location(forGlyphAt: lastGlyph).y
+                    let storage = textView.textStorage
+                    let font = control.heading.range.location < storage.length
+                        ? storage.attribute(.font, at: control.heading.range.location, effectiveRange: nil) as? UIFont
+                        : nil
+                    let nameCenterY = baseline - (font?.capHeight ?? 10) / 2
                     if let frame = TranscriptSpeakerRenameLayout.pencilFrame(
                         at: used, line: lastLine, within: lane, side: renameSide, rightToLeft: rtl
                     ) {
-                        control.button.frame = frame
-                        control.button.isHidden = false
+                        let button = control.button
+                        button.frame = frame
+                        button.iconCenterY = nameCenterY - frame.minY
+                        button.iconOnTrailingSide = rtl
+                        button.setNeedsLayout()
+                        button.isHidden = false
                     } else {
                         control.button.isHidden = true
                     }
@@ -573,7 +602,8 @@ struct TappableTranscriptView: UIViewRepresentable {
             let heading = renameControls[sender.tag].heading
             guard let session = onBeginSpeakerRename?(heading.speakerID) else { return }
             cancelSpeakerRename()
-            let editor = TranscriptSpeakerInlineEditor(side: renameSide, initialName: session.initialName,
+            let editor = TranscriptSpeakerInlineEditor(side: renameSide, height: renameEditorHeight,
+                                                       initialName: session.initialName,
                                                        placeholder: session.defaultName)
             editor.field.delegate = self
             editor.field.onEscape = { [weak self] in self?.cancelSpeakerRename() }
@@ -794,9 +824,11 @@ private final class TranscriptSpeakerInlineEditor: UIView {
     let cancel = UIButton(type: .system)
     private let row: UIStackView
     private let side: CGFloat
+    private let height: CGFloat
 
-    init(side: CGFloat, initialName: String, placeholder: String) {
+    init(side: CGFloat, height: CGFloat, initialName: String, placeholder: String) {
         self.side = side
+        self.height = height
         row = UIStackView(arrangedSubviews: [field, save, cancel])
         super.init(frame: .zero)
         backgroundColor = .secondarySystemGroupedBackground
@@ -819,7 +851,7 @@ private final class TranscriptSpeakerInlineEditor: UIView {
         addSubview(row)
     }
 
-    required init?(coder: NSCoder) { fatalError("Use init(side:initialName:placeholder:)") }
+    required init?(coder: NSCoder) { fatalError("Use init(side:height:initialName:placeholder:)") }
 
     private func configure(_ button: UIButton, symbol: String, label: String, identifier: String) {
         button.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14)),
@@ -827,13 +859,13 @@ private final class TranscriptSpeakerInlineEditor: UIView {
         button.accessibilityLabel = label
         button.accessibilityIdentifier = identifier
         button.widthAnchor.constraint(equalToConstant: side).isActive = true
-        button.heightAnchor.constraint(equalToConstant: side).isActive = true
+        button.heightAnchor.constraint(equalToConstant: height).isActive = true
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         row.frame = TranscriptSpeakerRenameLayout.editorRowFrame(
-            in: bounds, side: side, rightToLeft: effectiveUserInterfaceLayoutDirection == .rightToLeft
+            in: bounds, side: height, rightToLeft: effectiveUserInterfaceLayoutDirection == .rightToLeft
         )
     }
 }
@@ -846,12 +878,30 @@ enum TranscriptSpeakerRenameLayout {
         return CGRect(x: x, y: bounds.maxY - side, width: width, height: side)
     }
 
+    /// The touch area starts right after the name and ends at the bottom of
+    /// the name's line, growing upward into the space above it, so it never
+    /// covers the words below.
     static func pencilFrame(at used: CGRect, line: CGRect, within lane: CGRect,
                             side: CGFloat, rightToLeft: Bool) -> CGRect? {
-        let gap: CGFloat = 2
-        let x = rightToLeft ? used.minX - gap - side : used.maxX + gap
+        let x = rightToLeft ? used.minX - side : used.maxX
         guard !used.isEmpty, !line.isEmpty,
               x >= lane.minX - 0.5, x + side <= lane.maxX + 0.5 else { return nil }
-        return CGRect(x: x, y: line.midY - side / 2, width: side, height: side)
+        return CGRect(x: x, y: line.maxY - side, width: side, height: side)
+    }
+}
+
+/// Draws the pencil just after the name, level with it, wherever the
+/// larger touch area around it ends up.
+final class TranscriptSpeakerPencilButton: UIButton {
+    var iconCenterY: CGFloat?
+    var iconOnTrailingSide = false
+    private let iconGap: CGFloat = 6
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let imageView, let size = imageView.image?.size else { return }
+        let x = iconOnTrailingSide ? bounds.maxX - iconGap - size.width : iconGap
+        let centerY = iconCenterY ?? bounds.midY
+        imageView.frame = CGRect(x: x, y: centerY - size.height / 2, width: size.width, height: size.height)
     }
 }

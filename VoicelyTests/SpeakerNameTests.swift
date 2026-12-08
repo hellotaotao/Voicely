@@ -107,24 +107,25 @@ struct SpeakerNameTests {
 
     @Test func pencilTouchAreaStaysBesideTheNameAndWithinTheAvailableWidth() throws {
         let lane = CGRect(x: 0, y: 0, width: 220, height: 280)
-        let line = CGRect(x: 0, y: 40, width: 190, height: 44)
-        let name = CGRect(x: 4, y: 40, width: 92, height: 44)
+        let line = CGRect(x: 0, y: 40, width: 190, height: 22)
+        let name = CGRect(x: 4, y: 40, width: 92, height: 22)
         let pencil = try #require(TranscriptSpeakerRenameLayout.pencilFrame(
             at: name, line: line, within: lane, side: 44, rightToLeft: false
         ))
-        #expect(pencil.minX > name.maxX)
-        #expect(pencil.minY == line.minY)
+        #expect(pencil.minX >= name.maxX)
+        // Grows upward from the bottom of the name's line, never over the text below.
         #expect(pencil.maxY == line.maxY)
+        #expect(pencil.height == 44)
         #expect(pencil.width == 44)
         #expect(TranscriptSpeakerRenameLayout.pencilFrame(
             at: line, line: line, within: lane, side: 44, rightToLeft: false
         ) == nil)
 
-        let rtlName = CGRect(x: 100, y: 40, width: 90, height: 44)
+        let rtlName = CGRect(x: 100, y: 40, width: 90, height: 22)
         let rtlPencil = try #require(TranscriptSpeakerRenameLayout.pencilFrame(
             at: rtlName, line: line, within: lane, side: 44, rightToLeft: true
         ))
-        #expect(rtlPencil.maxX < rtlName.minX)
+        #expect(rtlPencil.maxX <= rtlName.minX)
     }
 
     @Test func inlineEditorUsesTheAvailableWidthWithoutStretchingAcrossAMacWindow() {

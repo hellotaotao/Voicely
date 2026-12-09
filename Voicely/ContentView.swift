@@ -2889,40 +2889,43 @@ struct VoiceNoteDetailView: View {
     }
 
     private var playerContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            WaveformBars(
-                seed: waveformSeed,
-                progress: waveformProgress,
-                levels: audioPlayer.waveformLevels,
-                activeTint: VoicelyTheme.accent,
-                inactiveTint: .secondary,
-                height: usesCompactDetailLayout ? 54 : 56,
-                onSeek: { ratio in
-                    let target = ratio * max(audioPlayer.duration, 0)
-                    audioPlayer.seek(to: target)
-                },
-                onScrubbingChanged: { isScrubbingWaveform = $0 }
-            )
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(spacing: 6) {
+                WaveformBars(
+                    seed: waveformSeed,
+                    progress: waveformProgress,
+                    levels: audioPlayer.waveformLevels,
+                    activeTint: VoicelyTheme.accent,
+                    inactiveTint: .secondary,
+                    height: usesCompactDetailLayout ? 54 : 56,
+                    onSeek: { ratio in
+                        let target = ratio * max(audioPlayer.duration, 0)
+                        audioPlayer.seek(to: target)
+                    },
+                    onScrubbingChanged: { isScrubbingWaveform = $0 }
+                )
 
-            ZStack {
+                // Elapsed and total time sit under the waveform's two ends,
+                // so the control row below has room on both sides.
                 HStack {
                     Text(formatTime(audioPlayer.currentTime))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                        .frame(width: 44, alignment: .leading)
+                    Spacer(minLength: 8)
+                    Text(AudioDurationMetadata.known(audioPlayer.duration).map(formatTime) ?? "—")
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+            }
 
+            ZStack {
+                // Speed on the left and trim on the right balance the
+                // centered transport buttons.
+                HStack {
+                    playbackRateButton
                     Spacer(minLength: 0)
-
-                    HStack(spacing: 8) {
-                        Text(AudioDurationMetadata.known(audioPlayer.duration).map(formatTime) ?? "—")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                        playbackRateButton
-                        if canTrim || isChoosingTrim {
-                            trimButton
-                        }
+                    if canTrim || isChoosingTrim {
+                        trimButton
                     }
-                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 HStack(spacing: 18) {

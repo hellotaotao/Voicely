@@ -531,16 +531,22 @@ enum AudioTrimmer {
         archive.remove(for: note.id)
         _ = storage.deleteFile(at: record.trimmedAudioPath)
         // The split-off recordings go back into this one.
-        for split in record.splitNotes ?? [] {
-            let id = split.noteID
-            let matches = (try? context.fetch(FetchDescriptor<VoiceNote>(predicate: #Predicate { $0.id == id }))) ?? []
-            // One trimmed since, or deleted, is left alone.
-            for other in matches where other.audioFilePath == split.audioPath {
-                context.delete(other)
-                _ = storage.deleteFile(at: split.audioPath)
-            }
+        for other in splitNotes(of: record, in: context) {
+            let path = other.audioFilePath
+            context.delete(other)
+            _ = storage.deleteFile(at: path)
         }
         try? context.save()
+    }
+
+    /// The recordings split off a trimmed note that undo would delete. One
+    /// trimmed since, or deleted, is left alone.
+    static func splitNotes(of record: AudioTrimRecord, in context: ModelContext) -> [VoiceNote] {
+        (record.splitNotes ?? []).flatMap { split -> [VoiceNote] in
+            let id = split.noteID
+            let matches = (try? context.fetch(FetchDescriptor<VoiceNote>(predicate: #Predicate { $0.id == id }))) ?? []
+            return matches.filter { $0.audioFilePath == split.audioPath }
+        }
     }
 
     /// Deletes removed audio past its retention. Run when the library loads.

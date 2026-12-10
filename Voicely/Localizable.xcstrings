@@ -3252,6 +3252,122 @@
         }
       }
     },
+    "The recording split off from this one, “%@”, will be deleted, along with any changes made to it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die davon abgetrennte Aufnahme „%@“ wird gelöscht, samt allen Änderungen daran."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminará la grabación separada de esta, «%@», junto con los cambios que le hayas hecho."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’enregistrement séparé de celui-ci, « %@ », sera supprimé, avec les modifications que vous y avez apportées."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この録音から分割した「%@」は、加えた変更も含めて削除されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 녹음에서 분리한 \"%@\"이(가) 변경 내용과 함께 삭제됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A gravação separada desta, “%@”, será apagada, junto com as alterações feitas nela."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從這段錄音拆出的「%@」會被刪除，在那邊做的修改也會一併消失。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这段录音拆出的“%@”会被删除，在那条里做的修改也会一起丢失。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從這段錄音拆出的「%@」會被刪除，在那邊做的修改也會一併消失。"
+          }
+        }
+      }
+    },
+    "The %lld recordings split off from this one will be deleted, along with any changes made to them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die %lld davon abgetrennten Aufnahmen werden gelöscht, samt allen Änderungen daran."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminarán las %lld grabaciones separadas de esta, junto con los cambios que les hayas hecho."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les %lld enregistrements séparés de celui-ci seront supprimés, avec les modifications que vous y avez apportées."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この録音から分割した %lld 件の録音は、加えた変更も含めて削除されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 녹음에서 분리한 녹음 %lld개가 변경 내용과 함께 삭제됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As %lld gravações separadas desta serão apagadas, junto com as alterações feitas nelas."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從這段錄音拆出的 %lld 段錄音會被刪除，在那些錄音裡做的修改也會一併消失。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从这段录音拆出的 %lld 条录音会被删除，在那些录音里做的修改也会一起丢失。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從這段錄音拆出的 %lld 段錄音會被刪除，在那些錄音裡做的修改也會一併消失。"
+          }
+        }
+      }
+    },
     "The speaker names could not be saved.": {
       "localizations": {
         "de": {
@@ -20536,6 +20652,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "在%@中開啟後才能錄音。"
+          }
+        }
+      }
+    },
+    "Undo Trim?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kürzen widerrufen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Deshacer recorte?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler la coupe ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カットを取り消しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자르기를 취소할까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfazer corte?"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤銷剪輯？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤销剪辑？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "撤銷剪輯？"
           }
         }
       }

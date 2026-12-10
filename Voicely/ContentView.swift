@@ -1974,6 +1974,8 @@ struct VoiceNoteDetailView: View {
     @State private var isTrimming = false
     @State private var trimError: String?
     @State private var trimUndoRecord: AudioTrimRecord?
+    /// Titles of the split-off recordings an undo would delete, while asking.
+    @State private var undoTrimDeletedTitles: [String]?
 
     private var isLocallyTranscribing: Bool {
         transcriptionService.isLocallyTranscribing(note)
@@ -2441,7 +2443,24 @@ struct VoiceNoteDetailView: View {
         }
     }
 
+    private var canUndoTrim: Bool {
+        !isEditing && !isTranscribingHere && !isAwaitingTranscription && !isRemoteTranscribing
+    }
+
+    /// Undo also deletes the recordings split off this one, edits and all, so
+    /// it asks first when any are still there.
+    private func requestUndoTrim() {
+        guard canUndoTrim, let record = trimUndoRecord else { return }
+        let titles = note.modelContext.map { AudioTrimmer.splitNotes(of: record, in: $0).map(\.title) } ?? []
+        if titles.isEmpty {
+            undoTrim()
+        } else {
+            undoTrimDeletedTitles = titles
+        }
+    }
+
     private func undoTrim() {
+        guard canUndoTrim else { return }
         audioPlayer.pause()
         do {
             try AudioTrimmer.undo(note)
@@ -2450,6 +2469,13 @@ struct VoiceNoteDetailView: View {
             trimError = error.localizedDescription
         }
         refreshTrimUndo()
+    }
+
+    static func undoTrimDeletionMessage(titles: [String]) -> String {
+        if titles.count == 1, let title = titles.first {
+            return String(localized: "The recording split off from this one, “\(title)”, will be deleted, along with any changes made to it.")
+        }
+        return String(localized: "The \(titles.count) recordings split off from this one will be deleted, along with any changes made to them.")
     }
 
     private var trimButton: some View {
@@ -2489,10 +2515,10 @@ struct VoiceNoteDetailView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Button("Undo Trim", action: undoTrim)
+                Button("Undo Trim", action: requestUndoTrim)
                     .font(.footnote.weight(.medium))
                     .buttonStyle(.borderless)
-                    .disabled(isEditing || isTranscribingHere || isAwaitingTranscription)
+                    .disabled(!canUndoTrim)
                     .accessibilityIdentifier("UndoTrim")
             }
         }
@@ -2607,6 +2633,23 @@ struct VoiceNoteDetailView: View {
             Button("OK", role: .cancel) { trimError = nil }
         } message: {
             Text(trimError ?? "")
+        }
+        .confirmationDialog(
+            "Undo Trim?",
+            isPresented: Binding(
+                get: { undoTrimDeletedTitles != nil },
+                set: { if !$0 { undoTrimDeletedTitles = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: undoTrimDeletedTitles
+        ) { _ in
+            Button("Undo Trim", role: .destructive) {
+                undoTrimDeletedTitles = nil
+                undoTrim()
+            }
+            Button("Cancel", role: .cancel) { undoTrimDeletedTitles = nil }
+        } message: { titles in
+            Text(Self.undoTrimDeletionMessage(titles: titles))
         }
         .task(id: trimSuggestionInput) { await findTrimSuggestions() }
         .onChange(of: canTrim) { _, can in

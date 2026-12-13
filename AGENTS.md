@@ -42,7 +42,7 @@ If the scheme is not shared, open Xcode and mark the `Voicely` scheme as shared 
 
 ## Store Screenshots
 
-App Store screenshots come from the Debug build in demo mode with an invented sample library. Before making or changing screenshots, read `docs/store-screenshots.md` and reuse those tools (`scripts/demo-library/`, `Voicely/DemoLibrary.swift`, `VoicelyUITests/AppStoreScreenshots.swift`) instead of building a new pipeline.
+App Store screenshots come from the Debug build in demo mode with an invented sample library. Before making or changing screenshots, read `promo/app-store-release/screenshot-workflow.md` (local only, not in git) and reuse the existing tools (`scripts/demo-library/`, `Voicely/DemoLibrary.swift`, `VoicelyUITests/AppStoreScreenshots.swift`) instead of building a new pipeline.
 
 ## Roadmap and To Do
 

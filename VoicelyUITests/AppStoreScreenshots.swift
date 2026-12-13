@@ -82,6 +82,8 @@ final class AppStoreScreenshots: XCTestCase {
             var script: String
             var landscape: Bool?
             var wait: UInt32?
+            /// Scrolls the transcript up by this share of the screen height before capturing.
+            var scroll: Double?
             var env: [String: String]?
         }
         let shots = try JSONDecoder().decode([Shot].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
@@ -93,6 +95,14 @@ final class AppStoreScreenshots: XCTestCase {
             app.terminate()
             app.launch()
             sleep(shot.wait ?? 6)
+            if let scroll = shot.scroll {
+                // A slow drag, so the list stops where the finger lifts instead of gliding on.
+                let window = app.windows.firstMatch
+                let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+                let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85 - scroll))
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+                sleep(2)
+            }
             let data = XCUIScreen.main.screenshot().pngRepresentation
             try data.write(to: outputDirectory.appendingPathComponent("\(shot.name).png"))
         }

@@ -40,6 +40,10 @@ If the scheme is not shared, open Xcode and mark the `Voicely` scheme as shared 
 - CloudKit/iCloud features are used; avoid checking in secrets or local credentials.
 - Keep `Info.plist` changes minimal and documented in PRs when permissions or entitlements change.
 
+## Store Screenshots
+
+App Store screenshots come from the Debug build in demo mode with an invented sample library. Before making or changing screenshots, read `docs/store-screenshots.md` and reuse those tools (`scripts/demo-library/`, `Voicely/DemoLibrary.swift`, `VoicelyUITests/AppStoreScreenshots.swift`) instead of building a new pipeline.
+
 ## Roadmap and To Do
 
 All roadmap items and open tasks live in a single file: [`docs/stable-roadmap.md`](docs/stable-roadmap.md).

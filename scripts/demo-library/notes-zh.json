@@ -139,7 +139,13 @@
           "voice": "Flo (Chinese (China mainland))",
           "text": "这个我们记下来，下个版本把安装包缩小。好，今天就到这里，会议纪要我下午发到群里。"
         }
-      ]
+      ],
+      "speakers": {
+        "Flo (Chinese (China mainland))": "王芳",
+        "Karen": "Sarah",
+        "Daniel (English (UK))": "Tom",
+        "Reed (Chinese (China mainland))": "李明"
+      }
     },
     {
       "id": "group-project",

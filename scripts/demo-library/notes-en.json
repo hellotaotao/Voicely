@@ -139,7 +139,12 @@
           "text": "Great. Let's stop there. Thanks, everyone."
         }
       ],
-      "durationSeconds": 3620
+      "durationSeconds": 3620,
+      "speakers": {
+        "Samantha (English (US))": "Emma",
+        "Karen": "Priya",
+        "Daniel (English (UK))": "Marcus"
+      }
     },
     {
       "id": "micro-week-3",

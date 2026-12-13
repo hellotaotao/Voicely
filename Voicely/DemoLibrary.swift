@@ -10,6 +10,7 @@
 #if DEBUG
 import Foundation
 import SwiftData
+import UIKit
 
 enum DemoLibrary {
     /// Elapsed time of the demo note shown mid-recording, if the library has one.
@@ -35,6 +36,8 @@ enum DemoLibrary {
         var durationSeconds: Double?
         /// Shows the note mid-recording, this many seconds in, with its text as the live transcript.
         var recordingSeconds: Double?
+        /// Names for the speaker numbers below, keyed by the number as a string.
+        var speakerNames: [String: String]?
         var sentences: [Sentence]
     }
 
@@ -42,6 +45,8 @@ enum DemoLibrary {
         var text: String
         var start: TimeInterval?
         var end: TimeInterval?
+        /// Speaker number (1, 2, ...) when the note shows speaker labels.
+        var speaker: Int?
     }
 
     @MainActor
@@ -91,6 +96,9 @@ enum DemoLibrary {
                 note.duration = item.durationSeconds ?? item.sentences.last?.end ?? 0
                 note.setTranscript(text, spans: spans)
                 note.completeTranscription()
+                if spans != nil, let speakers = speakerTranscript(for: item, audioPath: audioPath) {
+                    note.setSpeakerTranscript(speakers)
+                }
             }
             context.insert(note)
         }
@@ -101,6 +109,53 @@ enum DemoLibrary {
         } catch {
             debugLog("❌ [Demo] Could not save sample notes: \(error)")
         }
+        scheduleSnapshot()
+    }
+
+    /// With VOICELY_DEMO_SNAPSHOT set, draws the key window into that PNG once the UI has
+    /// settled and quits. Lets the Mac build take its own store screenshot without
+    /// screen-recording access.
+    @MainActor
+    private static func scheduleSnapshot() {
+        let environment = ProcessInfo.processInfo.environment
+        guard let path = environment["VOICELY_DEMO_SNAPSHOT"] else { return }
+        let delay = environment["VOICELY_DEMO_SNAPSHOT_DELAY"].flatMap(Double.init) ?? 8
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            let windows = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows)
+            guard let window = windows.first(where: \.isKeyWindow) ?? windows.first else {
+                debugLog("❌ [Demo] No window to snapshot")
+                exit(1)
+            }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            do {
+                try image.pngData()?.write(to: URL(fileURLWithPath: path))
+                debugLog("✅ [Demo] Snapshot written to \(path)")
+                exit(0)
+            } catch {
+                debugLog("❌ [Demo] Could not write snapshot: \(error)")
+                exit(1)
+            }
+        }
+    }
+
+    /// One label unit per sentence; the joining space belongs to the sentence before it.
+    private static func speakerTranscript(for item: Note, audioPath: String) -> SpeakerTranscript? {
+        guard item.sentences.allSatisfy({ $0.speaker != nil && $0.start != nil }) else { return nil }
+        let units = item.sentences.enumerated().map { index, sentence in
+            let separator = index < item.sentences.count - 1 ? 1 : 0
+            return SpeakerTranscript.Unit(length: sentence.text.utf16.count + separator,
+                                          start: sentence.start, speaker: sentence.speaker)
+        }
+        let names = item.speakerNames?.reduce(into: [Int: String]()) { result, entry in
+            if let id = Int(entry.key) { result[id] = entry.value }
+        }
+        return SpeakerTranscript(audioPath: audioPath, units: units, customNames: names)
     }
 
     private static func modelIdentifier(for engine: String) -> String {

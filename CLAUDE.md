@@ -87,6 +87,10 @@ If xcodebuild fails with "scheme not found", open Xcode and mark the `Voicely` s
 - SwiftUI views and services are `@MainActor`
 - Debug logging uses emoji prefixes (`🔍`, `✅`, `❌`, `⚠️`) – gate verbose logs behind `#if DEBUG`
 
+## Store Screenshots
+
+App Store screenshots come from the Debug build in demo mode with an invented sample library. Before making or changing screenshots, read `docs/store-screenshots.md` and reuse those tools (`scripts/demo-library/`, `Voicely/DemoLibrary.swift`, `VoicelyUITests/AppStoreScreenshots.swift`) instead of building a new pipeline.
+
 ## Roadmap and To Do
 
 `docs/stable-roadmap.md` is the single source of truth for the release order (phases 一~七), all open tasks, and the verified list of what is already done. If any other document conflicts with it, the roadmap wins. Add new to-dos there, not to `AGENTS.md`.

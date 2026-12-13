@@ -4,7 +4,8 @@
 Reads notes.json next to this script, or the notes file given as the second
 argument (notes-en.json and notes-zh.json hold the store screenshot sets). Notes whose sentences name a voice get
 real audio from macOS `say`, joined with short pauses, so playback, the
-waveform and tap-to-play line up with the text. Writes library.json and the
+waveform and tap-to-play line up with the text. A note with "speakers"
+(voice -> name) also gets speaker labels. Writes library.json and the
 audio files into the output directory.
 
 The app is sandboxed, so the output has to be inside its container:
@@ -76,6 +77,12 @@ def main() -> None:
             entry["sentences"] = [{"text": sentence["text"]} for sentence in note["sentences"]]
         elif all("voice" in sentence for sentence in note["sentences"]):
             entry["audioFile"], entry["sentences"] = build_audio(note, out_dir)
+            if "speakers" in note:
+                # Speaker labels: voices map to names, numbered in order of first appearance.
+                numbers: dict[str, int] = {}
+                for sentence, timed in zip(note["sentences"], entry["sentences"]):
+                    timed["speaker"] = numbers.setdefault(sentence["voice"], len(numbers) + 1)
+                entry["speakerNames"] = {str(numbers[voice]): name for voice, name in note["speakers"].items()}
             if "durationSeconds" in note:
                 # A believable meeting length for the list; the audio itself is short.
                 entry["durationSeconds"] = note["durationSeconds"]

@@ -1971,7 +1971,9 @@ struct VoiceNoteDetailView: View {
     @State private var isFindingTrimSuggestions = false
     /// Bumped to scroll the transcript to the pending cut.
     @State private var trimJump = 0
-    @State private var isTrimming = false
+    /// Notes whose trim is still writing audio. The page shows other notes
+    /// while one runs, and only the note being trimmed waits for it.
+    @State private var trimmingNoteIDs: Set<UUID> = []
     @State private var trimError: String?
     @State private var trimUndoRecord: AudioTrimRecord?
     /// Titles of the split-off recordings an undo would delete, while asking.
@@ -2407,18 +2409,20 @@ struct VoiceNoteDetailView: View {
         if trimCut == nil { trimJump += 1 }
     }
 
+    private var isTrimming: Bool { trimmingNoteIDs.contains(note.id) }
+
     private func refreshTrimUndo() {
         trimUndoRecord = AudioTrimmer.undoRecord(for: note)
     }
 
     private func performTrim(_ line: TranscriptCutLine, action: AudioTrimmer.Action) {
         guard canTrim, !isTrimming, cutLines.contains(line), action == .end || line.hasFollowingText else { return }
-        isTrimming = true
+        let trimmedNote = note
+        trimmingNoteIDs.insert(trimmedNote.id)
         trimHover = nil
         audioPlayer.pause()
-        let trimmedNote = note
         Task { @MainActor in
-            defer { isTrimming = false }
+            defer { trimmingNoteIDs.remove(trimmedNote.id) }
             do {
                 let service = transcriptionService
                 try await AudioTrimmer.trim(trimmedNote, at: line.cut, action: action) {
@@ -2438,13 +2442,15 @@ struct VoiceNoteDetailView: View {
                 endChoosingTrim()
                 refreshTrimUndo()
             } catch {
+                // Nothing changed; the note shows that when it is opened again.
+                guard trimmedNote.id == note.id else { return }
                 trimError = error.localizedDescription
             }
         }
     }
 
     private var canUndoTrim: Bool {
-        !isEditing && !isTranscribingHere && !isAwaitingTranscription && !isRemoteTranscribing
+        !isEditing && !isTrimming && !isTranscribingHere && !isAwaitingTranscription && !isRemoteTranscribing
     }
 
     /// Undo also deletes the recordings split off this one, edits and all, so
@@ -2463,7 +2469,15 @@ struct VoiceNoteDetailView: View {
         guard canUndoTrim else { return }
         audioPlayer.pause()
         do {
-            try AudioTrimmer.undo(note)
+            let service = transcriptionService
+            try AudioTrimmer.undo(note) { split in
+                // The same cleanup as deleting a note from the list: a split-off
+                // recording may be transcribing or queued.
+                service.discardTranscription(for: split)
+                service.segmentProgressStore.deleteRetainedAttempts(for: split.id)
+                service.segmentProgressStore.delete(for: split.id)
+                service.segmentProgressStore.removeWorkingCopy(for: split.id)
+            }
             trimSummary = nil
         } catch {
             trimError = error.localizedDescription

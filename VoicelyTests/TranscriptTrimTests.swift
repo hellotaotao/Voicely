@@ -276,7 +276,14 @@ struct TranscriptTrimTests {
         #expect(try context.fetchCount(FetchDescriptor<VoiceNote>()) == 2)
         #expect(archive.record(for: note.id)?.splitNotes?.map(\.noteID) == [split.id])
 
-        try AudioTrimmer.undo(note, archive: archive)
+        let splitID = split.id
+        var stopped: [UUID] = []
+        try AudioTrimmer.undo(note, archive: archive) { other in
+            // Runs while the split-off note is still alive, so its transcription can stop.
+            #expect(!other.isDeleted)
+            stopped.append(other.id)
+        }
+        #expect(stopped == [splitID])
         #expect(note.transcription == text)
         #expect(note.audioFilePath == source.path)
         #expect(try context.fetchCount(FetchDescriptor<VoiceNote>()) == 1)

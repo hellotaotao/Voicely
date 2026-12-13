@@ -511,8 +511,11 @@ enum AudioTrimmer {
         return record
     }
 
+    /// `willDelete` runs for each split-off recording before it is deleted,
+    /// so whatever is transcribing it can stop first.
     static func undo(_ note: VoiceNote, storage: CloudStorageManager = .shared,
-                     archive: AudioTrimArchive = AudioTrimArchive()) throws {
+                     archive: AudioTrimArchive = AudioTrimArchive(),
+                     willDelete: (VoiceNote) -> Void = { _ in }) throws {
         guard let record = undoRecord(for: note, archive: archive), let context = note.modelContext else {
             throw AudioTrimError.changed
         }
@@ -533,6 +536,7 @@ enum AudioTrimmer {
         // The split-off recordings go back into this one.
         for other in splitNotes(of: record, in: context) {
             let path = other.audioFilePath
+            willDelete(other)
             context.delete(other)
             _ = storage.deleteFile(at: path)
         }

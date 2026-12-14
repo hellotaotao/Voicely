@@ -13,6 +13,15 @@ struct ContentViewDropTests {
         }
     }
 
+    @Test func droppedAudioKeepsItsOwnName() {
+        let temp = URL(fileURLWithPath: "/tmp/Project Review.m4a")
+        #expect(ContentView.droppedAudioTitle(suggestedName: "Project Review.m4a", fileURL: temp) == "Project Review")
+        #expect(ContentView.droppedAudioTitle(suggestedName: "Project Review", fileURL: temp) == "Project Review")
+        #expect(ContentView.droppedAudioTitle(suggestedName: nil, fileURL: temp) == "Project Review")
+        #expect(ContentView.droppedAudioTitle(suggestedName: "  ", fileURL: temp) == "Project Review")
+        #expect(ContentView.droppedAudioTitle(suggestedName: "Q3 1.5 review", fileURL: temp) == "Q3 1.5 review")
+    }
+
     @Test func rejectsNonAudio() {
         for name in ["x.txt", "y.pdf", "z.png", "w.mov"] {
             #expect(

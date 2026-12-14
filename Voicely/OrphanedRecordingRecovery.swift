@@ -29,7 +29,9 @@ struct OrphanedRecordingStorage {
     @MainActor static var live: OrphanedRecordingStorage {
         OrphanedRecordingStorage(
             pcmDirectories: {
-                [AudioRecordingService.liveRecordingDirectory(), FileManager.default.temporaryDirectory]
+                // tmp is the app's own, shared by every run; an isolated run keeps out of it.
+                [AudioRecordingService.liveRecordingDirectory(),
+                 AppRuntime.isIsolatedFromUserData ? nil : FileManager.default.temporaryDirectory]
                     .compactMap { $0 }
             },
             modificationDate: { url in

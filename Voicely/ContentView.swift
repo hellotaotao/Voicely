@@ -974,7 +974,8 @@ struct ContentView: View {
 
     /// `languageKey` is the Speech Language setting when the file came in,
     /// which the import keeps even if the setting changes meanwhile.
-    private func importIncomingAudio(from url: URL, languageKey: String) async {
+    /// `title` names the note when `url` is a temporary copy under another name.
+    private func importIncomingAudio(from url: URL, title suppliedTitle: String? = nil, languageKey: String) async {
         transcriptionService.setModelManager(modelManager)
         guard CloudStorageManager.isSupportedImportedAudioURL(url) else {
             inboundAudioImportError = String(localized: "Unsupported audio file type.")
@@ -983,7 +984,7 @@ struct ContentView: View {
 
         var unpublishedWorkingCopy: URL?
         do {
-            let title = url.deletingPathExtension().lastPathComponent
+            let title = suppliedTitle ?? url.deletingPathExtension().lastPathComponent
             // Keep the file name as the title. audioFilePath stays empty until
             // the transcript is in; a listening copy is stored then.
             let note = VoiceNote(title: title.isEmpty ? String(localized: "Imported Audio") : title, audioFilePath: "")
@@ -991,7 +992,10 @@ struct ContentView: View {
             note.folderSlot = folderFilter.slotForNewNotes
 
             // Transcribe from a non-synced working copy of the original.
-            let workingCopy = try await transcriptionService.segmentProgressStore.importWorkingCopyAsync(from: url, for: note.id)
+            let store = transcriptionService.segmentProgressStore
+            store.beginImport(note.id)
+            defer { store.endImport(note.id) }
+            let workingCopy = try await store.importWorkingCopyAsync(from: url, for: note.id)
             unpublishedWorkingCopy = workingCopy
             try Task.checkCancellation()
             // Pre-flight: if AVFoundation can't open it (unsupported codec such
@@ -1031,6 +1035,16 @@ struct ContentView: View {
         }
     }
 
+    /// The dropped file's own name, without its extension. The copy is
+    /// imported under a generated name, so the title is taken from here.
+    static func droppedAudioTitle(suggestedName: String?, fileURL: URL) -> String {
+        let name = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let source = name.isEmpty ? fileURL.lastPathComponent : name
+        // "Q3 1.5 review" has no extension to drop; only an audio one is removed.
+        let hasAudioExtension = CloudStorageManager.isSupportedImportedAudioURL(URL(fileURLWithPath: source))
+        return hasAudioExtension ? (source as NSString).deletingPathExtension : source
+    }
+
     /// Imports audio files dropped onto the window. Separate from `.onOpenURL`
     /// (Dock icon / Finder "open with" / Share). Uses `loadFileRepresentation`
     /// because dragging files from Finder provides file item-providers, which
@@ -1044,8 +1058,10 @@ struct ContentView: View {
         guard !audioProviders.isEmpty else { return false }
         let languageKey = Qwen3ASRDefaults.languageKey(transcriptionService.languageSettingKey())
         for provider in audioProviders {
+            let suggestedName = provider.suggestedName
             provider.loadFileRepresentation(forTypeIdentifier: UTType.audio.identifier) { tempURL, _ in
                 guard let tempURL else { return }
+                let droppedName = tempURL.lastPathComponent
                 // The system temp copy is valid only inside this closure — move
                 // it somewhere stable before importing on the main actor.
                 let ext = tempURL.pathExtension.isEmpty ? "m4a" : tempURL.pathExtension
@@ -1057,7 +1073,9 @@ struct ContentView: View {
                     return
                 }
                 Task { @MainActor in
-                    await importIncomingAudio(from: stableURL, languageKey: languageKey)
+                    let title = Self.droppedAudioTitle(suggestedName: suggestedName,
+                                                       fileURL: URL(fileURLWithPath: droppedName))
+                    await importIncomingAudio(from: stableURL, title: title, languageKey: languageKey)
                     try? FileManager.default.removeItem(at: stableURL)
                 }
             }
@@ -1953,6 +1971,10 @@ struct VoiceNoteDetailView: View {
     @State private var transcriptSuitsParakeet: Bool?
     @State private var editedTitle = ""
     @State private var editedTranscription = ""
+    /// What the editors started from. Done saves only what the user changed
+    /// since, so text a run or sync wrote meanwhile is not put back.
+    @State private var editBaseTitle = ""
+    @State private var editBaseTranscription = ""
     @State private var copyConfirmVisible = false
     @State private var retainedAttempts: [RetainedTranscriptionAttempt] = []
     @State private var transcriptionRequestError: String?
@@ -1991,6 +2013,13 @@ struct VoiceNoteDetailView: View {
 
     private var isRemoteTranscribing: Bool {
         transcriptionService.isTranscribingOnAnotherDevice(note)
+    }
+
+    /// The note's audio, or for an import that failed before it got a
+    /// listening copy, the working copy kept for a retry.
+    private var hasTranscribableAudio: Bool {
+        !note.audioFilePath.isEmpty
+            || transcriptionService.segmentProgressStore.existingWorkingCopyURL(for: note.id) != nil
     }
 
     private var waitReason: TranscriptionWaitReason? {
@@ -2707,6 +2736,25 @@ struct VoiceNoteDetailView: View {
                 // Screenshots of tap-to-play: the sentence at this time is highlighted.
                 audioPlayer.seek(to: seconds)
             }
+            if AppRuntime.isDemoMode, ProcessInfo.processInfo.environment["VOICELY_DEMO_TRIM"] == "1" {
+                // Screenshots of trimming: the cut lines open, and once the suggested
+                // end cut is found, the text it would remove is dimmed as on hover.
+                beginChoosingTrim()
+                Task { @MainActor in
+                    for _ in 0..<60 {
+                        if let line = cutLines.last {
+                            trimHover = (line.cut, .end)
+                            trimJump += 1
+                            return
+                        }
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                    }
+                }
+            }
+            if AppRuntime.isDemoMode, ProcessInfo.processInfo.environment["VOICELY_DEMO_COPIED"] == "1" {
+                // Screenshots of copying: the copy button shows its checkmark.
+                copyConfirmVisible = true
+            }
             if AppRuntime.isRunningTests,
                let text = ProcessInfo.processInfo.environment["VOICELY_UI_TEST_RETAINED_ATTEMPT"] {
                 let store = transcriptionService.segmentProgressStore
@@ -2756,6 +2804,10 @@ struct VoiceNoteDetailView: View {
         }
         .onChange(of: audioPlaybackSelection) { _, _ in
             loadAudioFile()
+        }
+        .onChange(of: audioService.isRecording) { _, recording in
+            // Another note's playback stops when the microphone takes the session.
+            if recording { audioPlayer.pause() }
         }
         .onChange(of: note.id) { _, _ in
             showsCurrentTranscriptDuringRetranscription = false
@@ -3033,6 +3085,8 @@ struct VoiceNoteDetailView: View {
                 .shadow(color: VoicelyTheme.accent.opacity(0.35), radius: 10, y: 4)
         }
         .buttonStyle(.plain)
+        // Playing would take the shared audio session from the microphone.
+        .disabled(audioService.isRecording && !audioPlayer.isPlaying)
         .accessibilityLabel(audioPlayer.isPlaying ? "Pause" : "Play")
         .accessibilityIdentifier(AccessibilityIdentifiers.Detail.playButton)
     }
@@ -3234,7 +3288,8 @@ struct VoiceNoteDetailView: View {
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(1)
         .buttonStyle(.plain)
-        .disabled(note.audioFilePath.isEmpty || isTranscribingHere || isTrimming
+        // A run started while editing would be overwritten by Done.
+        .disabled(!hasTranscribableAudio || isEditing || isTranscribingHere || isTrimming
                   || (isRemoteTranscribing && !shouldShowTakeOverAction))
     }
 
@@ -3600,22 +3655,24 @@ struct VoiceNoteDetailView: View {
         if isEditing {
             // The editors start from the text as shown; untouched text keeps
             // the stored original instead of being saved converted.
-            let titleChanged = editedTitle != note.displayTitle
+            let titleChanged = editedTitle != editBaseTitle
             if titleChanged {
                 note.title = editedTitle
             }
             if titleChanged, !editedTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 note.titleWasManuallyEdited = true
             }
-            if editedTranscription != note.displayTranscription {
+            if editedTranscription != editBaseTranscription {
                 note.applyEditedTranscript(editedTranscription)
-            }
-            if editedTranscription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                note.transcriptionModelIdentifier = nil
+                if editedTranscription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    note.transcriptionModelIdentifier = nil
+                }
             }
         } else {
             editedTitle = note.displayTitle
             editedTranscription = note.displayTranscription
+            editBaseTitle = editedTitle
+            editBaseTranscription = editedTranscription
         }
         isEditing.toggle()
     }
@@ -3642,8 +3699,7 @@ struct VoiceNoteDetailView: View {
     private func requestTranscription(force: Bool = false, takeOver: Bool = false, language: RunLanguageStore.Entry? = nil) {
         // A trim writing new audio for this note commits first.
         guard !isTrimming else { return }
-        guard !note.audioFilePath.isEmpty
-                || transcriptionService.segmentProgressStore.existingWorkingCopyURL(for: note.id) != nil else { return }
+        guard hasTranscribableAudio else { return }
         guard transcriptionService.isReadyToTranscribe() else {
             showLoadModelPrompt = true
             return

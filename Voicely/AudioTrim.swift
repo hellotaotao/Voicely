@@ -293,10 +293,7 @@ struct AudioTrimArchive {
 
     static var defaultDirectory: URL {
         // Demo runs and tests never write next to the user's data.
-        let root = AppRuntime.isIsolatedFromUserData
-            ? FileManager.default.temporaryDirectory
-            : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return root.appendingPathComponent("AudioTrims", isDirectory: true)
+        AppRuntime.applicationSupportDirectory.appendingPathComponent("AudioTrims", isDirectory: true)
     }
 
     private func url(for noteID: UUID) -> URL {

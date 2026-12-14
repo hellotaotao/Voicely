@@ -317,6 +317,8 @@ final class SegmentedAudioTranscriber {
         let byID = Dictionary(notes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for id in progressStore.listPendingNoteIDs() {
             guard let note = byID[id] else {
+                // A note still being imported may not be saved yet.
+                if progressStore.isImporting(id) { continue }
                 progressStore.delete(for: id)
                 progressStore.removeWorkingCopy(for: id)
                 continue

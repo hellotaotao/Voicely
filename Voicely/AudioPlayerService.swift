@@ -350,6 +350,8 @@ class AudioPlayerService: NSObject, ObservableObject {
         }
 
         isAudioSessionActive = false
+        // The recorder configured the session after playback did; leave it alone.
+        guard !AudioRecordingService.isCapturing else { return }
         AudioSessionActivation.enqueue { try $0.setActive(false, options: .notifyOthersOnDeactivation) }
         #endif
     }
@@ -396,6 +398,10 @@ class AudioPlayerService: NSObject, ObservableObject {
     }
 
     func play() {
+        guard !AudioRecordingService.isCapturing else {
+            playbackStatusMessage = String(localized: "Playback is unavailable while recording.")
+            return
+        }
         if let player = audioPlayer {
             guard !player.isPlaying else { return }
             let request = UUID()
@@ -406,6 +412,8 @@ class AudioPlayerService: NSObject, ObservableObject {
                 // Pause, stop or another selection while the session was activating wins.
                 guard self.pendingPlayRequest == request, self.audioPlayer === player, !player.isPlaying else { return }
                 self.pendingPlayRequest = nil
+                // A recording that started while the session was activating owns it now.
+                guard !AudioRecordingService.isCapturing else { return }
                 guard activated else {
                     self.playbackStatusMessage = String(localized: "Couldn't start audio playback.")
                     return
@@ -413,6 +421,7 @@ class AudioPlayerService: NSObject, ObservableObject {
 
                 if player.play() {
                     self.isPlaying = true
+                    self.playbackStatusMessage = nil
                     self.startTimer()
                 } else {
                     self.playbackStatusMessage = String(localized: "Couldn't start audio playback.")
@@ -605,6 +614,10 @@ private extension AudioPlayerService {
         }
 
         guard !Task.isCancelled, pendingFilePath == filePath else { return }
+        guard !AudioRecordingService.isCapturing else {
+            playbackStatusMessage = String(localized: "Playback is unavailable while recording.")
+            return
+        }
         guard await activateAudioSessionIfNeeded() else {
             playbackStatusMessage = String(localized: "Couldn't start audio playback.")
             return

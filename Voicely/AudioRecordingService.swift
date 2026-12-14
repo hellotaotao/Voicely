@@ -177,6 +177,9 @@ class AudioRecordingService: ObservableObject {
     /// microphone prompt is up, until it returns.
     private var isStartingCapture = false
     @Published private(set) var isPreparingRecordingSession = false
+    /// True from the start of a capture until it stops. The shared audio session
+    /// is the recorder's then: playback must neither take it over nor deactivate it.
+    private(set) static var isCapturing = false
 
     // MARK: New: exposes PCM file URL and live frame position
 
@@ -388,7 +391,11 @@ class AudioRecordingService: ObservableObject {
     /// Starts recording. Returns the M4A filename (last path component) for cross-device compat.
     func startRecording() async -> String? {
         isStartingCapture = true
-        defer { isStartingCapture = false }
+        Self.isCapturing = true
+        defer {
+            isStartingCapture = false
+            if !isRecording { Self.isCapturing = false }
+        }
         guard await requestPermission() else {
             isShowingMicrophoneDeniedNotice = true
             return nil
@@ -537,6 +544,7 @@ class AudioRecordingService: ObservableObject {
 
         isRecording = false
         isPaused = false
+        Self.isCapturing = false
 
         let duration = recordingDuration
 
@@ -763,10 +771,7 @@ class AudioRecordingService: ObservableObject {
     /// copy of the recording, and the system may empty tmp while the app is not
     /// running, so it lives in Application Support, kept out of device backups.
     nonisolated static func liveRecordingDirectory(fileManager: FileManager = .default) -> URL? {
-        guard let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        var directory = support.appendingPathComponent("LiveRecordings", isDirectory: true)
+        var directory = AppRuntime.applicationSupportDirectory.appendingPathComponent("LiveRecordings", isDirectory: true)
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             var values = URLResourceValues()

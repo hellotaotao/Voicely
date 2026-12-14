@@ -43,10 +43,11 @@ final class SegmentProgressStore {
     let directory: URL
     private let fileManager = FileManager.default
     private let inProgressNoteIDs = OSAllocatedUnfairLock(initialState: Set<UUID>())
+    /// Imports whose working copy may exist before their note is saved.
+    private let importingNoteIDs = OSAllocatedUnfairLock(initialState: Set<UUID>())
 
     init(rootDirectory: URL? = nil) {
-        let base = rootDirectory ?? FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let base = rootDirectory ?? AppRuntime.applicationSupportDirectory
             .appendingPathComponent("SegmentedTranscription", isDirectory: true)
         self.directory = base
         createDirectoryIfNeeded()
@@ -263,5 +264,19 @@ final class SegmentProgressStore {
 
     func endTranscribing(_ id: UUID) {
         inProgressNoteIDs.withLock { _ = $0.remove(id) }
+    }
+
+    /// Marks an import from before its working copy is written until it is
+    /// done, so recovery does not take the copy for one whose note was deleted.
+    func beginImport(_ id: UUID) {
+        importingNoteIDs.withLock { _ = $0.insert(id) }
+    }
+
+    func endImport(_ id: UUID) {
+        importingNoteIDs.withLock { _ = $0.remove(id) }
+    }
+
+    func isImporting(_ id: UUID) -> Bool {
+        importingNoteIDs.withLock { $0.contains(id) }
     }
 }

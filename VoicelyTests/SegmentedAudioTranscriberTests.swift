@@ -16,6 +16,39 @@ actor ActiveProbe {
 
 @Suite(.serialized)
 struct SegmentedAudioTranscriberTests {
+    /// Opening a shared file activates the app, which resumes pending imports
+    /// while the file is still being copied and before its note is saved.
+    @Test @MainActor func resumeLeavesAnImportWhoseNoteIsNotSavedYet() async throws {
+        let url = try SegmentedAudioTestSupport.makeSilentCAF(seconds: 2)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = SegmentedAudioTestSupport.makeStore()
+        let id = UUID()
+        store.beginImport(id)
+        _ = try store.importWorkingCopy(from: url, for: id)
+        let transcriber = SegmentedAudioTestSupport.makeTranscriber(store: store)
+
+        await transcriber.resumePending(notes: [])
+        #expect(store.existingWorkingCopyURL(for: id) != nil)
+
+        // Once the import is over, a copy no note claims is an orphan.
+        store.endImport(id)
+        await transcriber.resumePending(notes: [])
+        #expect(store.existingWorkingCopyURL(for: id) == nil)
+    }
+
+    /// Recovery deletes checkpoints and recordings no note claims, and a test
+    /// process's notes are never the user's.
+    @Test @MainActor func testsKeepRecoveryFilesOutOfTheUsersFolders() throws {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let isolated = AppRuntime.applicationSupportDirectory.standardizedFileURL.path
+        #expect(!isolated.hasPrefix(support.standardizedFileURL.path))
+        #expect(SegmentProgressStore().directory.standardizedFileURL.path.hasPrefix(isolated))
+        let live = try #require(AudioRecordingService.liveRecordingDirectory())
+        #expect(live.standardizedFileURL.path.hasPrefix(isolated))
+        #expect(!OrphanedRecordingStorage.live.pcmDirectories()
+            .contains { $0.standardizedFileURL == FileManager.default.temporaryDirectory.standardizedFileURL })
+    }
+
     @Test @MainActor func telemetryIncludesPreparationAndRetriesButOnlyNewCompletedAudio() async throws {
         let url = try SegmentedAudioTestSupport.makeSilentCAF(seconds: 40)
         defer { try? FileManager.default.removeItem(at: url) }

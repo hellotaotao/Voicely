@@ -125,6 +125,8 @@ struct VoicelyApp: App {
                         }
                     }
                     .modelContainer(container)
+            } else if let failure = modelContainerLoader.failure {
+                StoreOpenFailureView(error: failure, retry: modelContainerLoader.retry)
             } else {
                 // Only before the first unlock after a restart, when no window is on screen.
                 VoicelyTheme.groupedBackground.ignoresSafeArea()

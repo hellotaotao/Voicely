@@ -48,8 +48,9 @@ enum ModelWarmUp {
     }
 }
 
-/// Runs the warm-up loads one model at a time, only while the app is in the
-/// foreground and nothing records, transcribes or loads. A recording that
+/// Runs the warm-up loads one model at a time, each let go before the next
+/// loads, only while the app is in the foreground and nothing records,
+/// transcribes or loads. A recording that
 /// starts meanwhile goes first: no new load starts until it is done, and a
 /// load already running finishes and is let go.
 @MainActor
@@ -87,9 +88,12 @@ final class ModelWarmUpRunner {
 
     private func run(transcriptionService: TranscriptionService, isRecordingBusy: @escaping @MainActor () -> Bool) async {
         while let model = pendingModels(transcriptionService).first {
-            // Waits for a quiet moment in the foreground.
+            // Waits for a quiet moment in the foreground, and for an idle
+            // Qwen3-ASR to be let go: two models loaded together can be more
+            // than a device with less memory lets the app hold.
             while !(UIApplication.shared.applicationState == .active
-                    && transcriptionService.isIdleForWarmUp && !isRecordingBusy()) {
+                    && transcriptionService.isIdleForWarmUp && !isRecordingBusy()
+                    && (model == .qwen3 || !transcriptionService.holdsQwenUntilIdle)) {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 if Task.isCancelled { return }
             }

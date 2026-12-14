@@ -46,7 +46,20 @@ class CloudStorageManager: ObservableObject {
     // Sync audio files via iCloud Documents to keep data consistent across devices.
     private let syncAudioFiles = true
 
-    private var cloudContainerURL: URL?
+    /// The iCloud audio folder once known. Code that needs it before the
+    /// lookup started at launch is done waits for the lookup.
+    private var resolvedCloudURL: URL?
+    private var cloudContainerURL: URL? {
+        resolveCloudContainerIfPending()
+        return resolvedCloudURL
+    }
+    /// `isCloudEnabled` with the iCloud lookup finished: the published value
+    /// reads false until then.
+    private var cloudSyncEnabled: Bool {
+        resolveCloudContainerIfPending()
+        return isCloudEnabled
+    }
+    private var pendingCloudLookup: UbiquityContainerLookup?
     private var localContainerURL: URL?
     private var metadataQuery: NSMetadataQuery?
     private var syncStatusUpdateTask: Task<Void, Never>?
@@ -65,8 +78,7 @@ class CloudStorageManager: ObservableObject {
         defaults = .standard
         setupLocalContainer()
         guard !AppRuntime.isIsolatedFromUserData else { return }
-        setupCloudContainer()
-        setupMetadataQuery()
+        startCloudContainerLookup()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(iCloudIdentityDidChange),
@@ -77,16 +89,12 @@ class CloudStorageManager: ObservableObject {
 
     @objc private func iCloudIdentityDidChange() {
         Task { @MainActor in
-            let wasEnabled = isCloudEnabled
+            let wasEnabled = cloudSyncEnabled
             ensuredDirectoryPaths.removeAll()
-            setupCloudContainer()
+            startCloudContainerLookup()
+            await cloudContainerReady()
             if isCloudEnabled && !wasEnabled {
-                setupMetadataQuery()
                 await migrateLocalFilesToCloudIfNeeded()
-            } else if !isCloudEnabled && wasEnabled {
-                tearDownMetadataQuery()
-                cloudContainerURL = nil
-                defaults.removeObject(forKey: Self.localToCloudMigrationDefaultsKey)
             }
         }
     }
@@ -100,7 +108,7 @@ class CloudStorageManager: ObservableObject {
     ) {
         defaults = testDefaults
         localContainerURL = testLocalContainerURL
-        cloudContainerURL = testCloudContainerURL
+        resolvedCloudURL = testCloudContainerURL
         isCloudEnabled = testCloudEnabled
     }
 #endif
@@ -142,39 +150,63 @@ class CloudStorageManager: ObservableObject {
         return directory
     }
     
-    private func setupCloudContainer() {
+    /// Asks for the iCloud container off the main thread: Apple notes the
+    /// first call can take a while, and on the main thread at launch it
+    /// counts against the time the system gives the app to show its window.
+    private func startCloudContainerLookup() {
         guard syncAudioFiles else {
-            isCloudEnabled = false
-            defaults.removeObject(forKey: Self.localToCloudMigrationDefaultsKey)
+            applyCloudContainer(nil)
             debugLog("iCloud audio sync disabled - using local storage only")
             return
         }
-
         debugLog("🔍 [DEBUG] Attempting to setup iCloud container with identifier: \(cloudContainerIdentifier)")
-        
-        if let url = fileManager.url(forUbiquityContainerIdentifier: cloudContainerIdentifier) {
-            let cloudURL = url.appendingPathComponent("Documents/\(audioDirectoryName)", isDirectory: true)
-            cloudContainerURL = cloudURL
-            isCloudEnabled = true
-            
-            debugLog("✅ [DEBUG] iCloud container URL obtained: \(url.path)")
-            debugLog("✅ [DEBUG] Cloud audio directory path: \(cloudURL.path)")
+        let identifier = cloudContainerIdentifier
+        let directoryName = audioDirectoryName
+        let lookup = UbiquityContainerLookup {
+            guard let url = FileManager.default.url(forUbiquityContainerIdentifier: identifier) else { return nil }
+            let cloudURL = url.appendingPathComponent("Documents/\(directoryName)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: cloudURL, withIntermediateDirectories: true)
+            return cloudURL
+        }
+        pendingCloudLookup = lookup
+        Task { @MainActor [weak self] in
+            let url = await lookup.value()
+            guard let self, self.pendingCloudLookup === lookup else { return }
+            self.applyCloudContainer(url)
+        }
+    }
 
+    /// Waits on the main thread for a lookup still under way. Only code that
+    /// needs the folder before the lookup is done gets here.
+    private func resolveCloudContainerIfPending() {
+        guard let lookup = pendingCloudLookup else { return }
+        applyCloudContainer(lookup.wait())
+    }
+
+    /// Returns once the iCloud lookup started last is done, without blocking.
+    func cloudContainerReady() async {
+        while let lookup = pendingCloudLookup {
+            let url = await lookup.value()
+            if pendingCloudLookup === lookup { applyCloudContainer(url) }
+        }
+    }
+
+    private func applyCloudContainer(_ cloudURL: URL?) {
+        pendingCloudLookup = nil
+        if let cloudURL {
+            resolvedCloudURL = cloudURL
+            isCloudEnabled = true
+            debugLog("✅ [DEBUG] Cloud audio directory path: \(cloudURL.path)")
             createDirectoryIfNeeded(at: cloudURL, excludeFromBackup: false)
-            debugLog("iCloud Documents enabled for audio files: \(cloudURL.path)")
-            
-            // Check iCloud account status
             checkiCloudAccountStatus()
+            setupMetadataQuery()
         } else {
-            debugLog("❌ [DEBUG] Failed to obtain iCloud container URL")
-            debugLog("❌ [DEBUG] Possible causes:")
-            debugLog("   - iCloud Drive not enabled in System Settings")
-            debugLog("   - Not signed into iCloud account")
-            debugLog("   - App entitlements not properly configured")
-            debugLog("   - Container identifier mismatch")
-            debugLog("iCloud Documents not available - check entitlements and Apple ID")
+            if syncAudioFiles {
+                debugLog("❌ [DEBUG] Failed to obtain iCloud container URL (iCloud Drive off, signed out, or entitlements)")
+            }
+            tearDownMetadataQuery()
             isCloudEnabled = false
-            cloudContainerURL = nil
+            resolvedCloudURL = nil
             defaults.removeObject(forKey: Self.localToCloudMigrationDefaultsKey)
         }
     }
@@ -223,7 +255,7 @@ class CloudStorageManager: ObservableObject {
     
     // Get the appropriate directory for storing audio files
     func getAudioStorageDirectory() -> URL {
-        if syncAudioFiles, isCloudEnabled, let cloudURL = cloudContainerURL {
+        if syncAudioFiles, cloudSyncEnabled, let cloudURL = cloudContainerURL {
             createDirectoryIfNeeded(at: cloudURL, excludeFromBackup: false)
             return cloudURL
         }
@@ -358,7 +390,8 @@ class CloudStorageManager: ObservableObject {
     
     // Move local audio files to iCloud, once per iCloud enablement.
     func migrateLocalFilesToCloudIfNeeded() async {
-        guard syncAudioFiles, isCloudEnabled, let cloudURL = cloudContainerURL else { return }
+        await cloudContainerReady()
+        guard syncAudioFiles, isCloudEnabled, let cloudURL = resolvedCloudURL else { return }
 
         if defaults.bool(forKey: Self.localToCloudMigrationDefaultsKey) {
             return
@@ -434,7 +467,7 @@ class CloudStorageManager: ObservableObject {
     
     // Start downloading a file from iCloud if needed
     func startDownloadingFromCloud(url: URL) {
-        guard syncAudioFiles, isCloudEnabled else {
+        guard syncAudioFiles, cloudSyncEnabled else {
             debugLog("🔍 [DEBUG] Skipping iCloud download check (syncAudioFiles: \(syncAudioFiles), isCloudEnabled: \(isCloudEnabled))")
             return
         }
@@ -550,7 +583,7 @@ class CloudStorageManager: ObservableObject {
     func isAudioPermanentlyMissing(at path: String) -> Bool {
         guard !path.isEmpty else { return false }
         let isAbsolute = path.hasPrefix("/")
-        guard isAbsolute || (!isCloudEnabled && cloudContainerURL == nil) else { return false }
+        guard isAbsolute || (!cloudSyncEnabled && cloudContainerURL == nil) else { return false }
         guard let resolvedURL = getFileURL(for: path) else { return false }
         let url = isAbsolute ? URL(fileURLWithPath: path) : resolvedURL
         let isCloudPath = url.path.contains("/Mobile Documents/") || cloudContainerURL.map {
@@ -628,7 +661,7 @@ class CloudStorageManager: ObservableObject {
     private func setupMetadataQuery() {
         tearDownMetadataQuery()
 
-        guard syncAudioFiles, isCloudEnabled, let cloudURL = cloudContainerURL else { return }
+        guard syncAudioFiles, isCloudEnabled, let cloudURL = resolvedCloudURL else { return }
 
         metadataQuery = NSMetadataQuery()
         metadataQuery?.searchScopes = [cloudURL]
@@ -731,6 +764,7 @@ class CloudStorageManager: ObservableObject {
     // MARK: - Manual Sync Triggers
     
     func refreshSync() async {
+        await cloudContainerReady()
         guard isCloudEnabled else { return }
         
         await MainActor.run {
@@ -755,7 +789,8 @@ class CloudStorageManager: ObservableObject {
     }
     
     func forceDownloadAll() async {
-        guard syncAudioFiles, isCloudEnabled, let containerURL = cloudContainerURL else { return }
+        await cloudContainerReady()
+        guard syncAudioFiles, isCloudEnabled, let containerURL = resolvedCloudURL else { return }
         
         do {
             let contents = try fileManager.contentsOfDirectory(at: containerURL, includingPropertiesForKeys: [
@@ -862,7 +897,7 @@ private extension CloudStorageManager {
     }
 
     func isCloudManagedURL(_ url: URL) -> Bool {
-        guard syncAudioFiles, isCloudEnabled, let cloudContainerURL else {
+        guard syncAudioFiles, cloudSyncEnabled, let cloudContainerURL else {
             return false
         }
         return url.path.hasPrefix(cloudContainerURL.path)
@@ -893,6 +928,39 @@ private extension CloudStorageManager {
         } catch {
             debugLog("❌ [DEBUG] Failed to inspect iCloud download status for \(url.lastPathComponent): \(error)")
             return false
+        }
+    }
+}
+
+/// One `url(forUbiquityContainerIdentifier:)` call made on a background
+/// queue. The main thread can wait for the answer when it must have it, or
+/// await it.
+final class UbiquityContainerLookup: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var answer: URL??
+
+    init(lookup: @escaping @Sendable () -> URL?) {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let url = lookup()
+            condition.lock()
+            answer = .some(url)
+            condition.broadcast()
+            condition.unlock()
+        }
+    }
+
+    func wait() -> URL? {
+        condition.lock()
+        defer { condition.unlock() }
+        while answer == nil { condition.wait() }
+        return answer ?? nil
+    }
+
+    func value() async -> URL? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                continuation.resume(returning: wait())
+            }
         }
     }
 }

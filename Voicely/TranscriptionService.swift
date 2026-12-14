@@ -620,13 +620,23 @@ class TranscriptionService: ObservableObject {
     }
 
     /// Loads Qwen3-ASR once so CoreML compiles it while the app is open.
-    /// With English chosen it is let go again once idle, as after any load.
+    /// Where it loads on demand it is let go right after, not after the idle
+    /// wait: the next model's warm-up must not load next to its 1.3 GB.
     func warmUpQwen() async {
         if isEngineLoaded {
             ModelWarmUp.markLoaded(.qwen3)
             return
         }
         _ = await loadSpeechModel()
+        guard let release = idleQwenRelease, !isReleasingIdleQwen else { return }
+        release.cancel()
+        await releaseIdleQwen()
+    }
+
+    /// Qwen3-ASR is in memory only until it is let go once idle, so another
+    /// model's warm-up waits for that rather than loading next to it.
+    var holdsQwenUntilIdle: Bool {
+        loadsQwenOnDemand && isEngineLoaded
     }
 
     /// Notes that waited for the network try again at once instead of at

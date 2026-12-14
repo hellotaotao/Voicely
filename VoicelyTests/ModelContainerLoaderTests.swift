@@ -23,8 +23,7 @@ struct ModelContainerLoaderTests {
         let loader = ModelContainerLoader(
             make: Self.makeInMemoryContainer,
             isProtectedDataAvailable: { true },
-            notificationCenter: NotificationCenter(),
-            onUnrecoverableError: { Issue.record("unexpected failure: \($0)") }
+            notificationCenter: NotificationCenter()
         )
 
         #expect(loader.container != nil)
@@ -41,8 +40,7 @@ struct ModelContainerLoaderTests {
                 return try Self.makeInMemoryContainer()
             },
             isProtectedDataAvailable: { unlocked },
-            notificationCenter: center,
-            onUnrecoverableError: { Issue.record("a locked store must not be fatal: \($0)") }
+            notificationCenter: center
         )
 
         #expect(loader.container == nil)
@@ -73,23 +71,34 @@ struct ModelContainerLoaderTests {
                 availabilityChecks += 1
                 return availabilityChecks > 1
             },
-            notificationCenter: NotificationCenter(),
-            onUnrecoverableError: { Issue.record("unexpected failure: \($0)") }
+            notificationCenter: NotificationCenter()
         )
 
         #expect(loader.container != nil)
     }
 
-    @Test func otherFailuresStayFatal() {
-        var failures: [Error] = []
+    @Test func otherFailuresAreShownAndCanBeRetried() {
+        var attempts = 0
+        var fixed = false
         let loader = ModelContainerLoader(
-            make: { throw StoreLocked() },
+            make: {
+                attempts += 1
+                guard fixed else { throw StoreLocked() }
+                return try Self.makeInMemoryContainer()
+            },
             isProtectedDataAvailable: { true },
-            notificationCenter: NotificationCenter(),
-            onUnrecoverableError: { failures.append($0) }
+            notificationCenter: NotificationCenter()
         )
 
         #expect(loader.container == nil)
-        #expect(failures.count == 1)
+        #expect(loader.failure != nil)
+        #expect(attempts == 1)
+
+        fixed = true
+        loader.retry()
+
+        #expect(loader.container != nil)
+        #expect(loader.failure == nil)
+        #expect(attempts == 2)
     }
 }

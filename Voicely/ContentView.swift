@@ -891,6 +891,8 @@ struct ContentView: View {
         transcriptionService.migrateLegacyOwnershipIfNeeded(notes: voiceNotes)
         recordingSession.recoverInterruptedFinalizations(in: voiceNotes)
 
+        // The iCloud folder is looked up off the main thread at launch.
+        await cloudManager.cloudContainerReady()
         if cloudManager.isCloudEnabled {
             await cloudManager.migrateLocalFilesToCloudIfNeeded()
             await cloudManager.refreshSync()

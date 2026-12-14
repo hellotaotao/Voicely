@@ -5,7 +5,8 @@ Reads notes.json next to this script, or the notes file given as the second
 argument (notes-en.json and notes-zh.json hold the store screenshot sets). Notes whose sentences name a voice get
 real audio from macOS `say`, joined with short pauses, so playback, the
 waveform and tap-to-play line up with the text. A note with "speakers"
-(voice -> name) also gets speaker labels. Writes library.json and the
+(voice -> name) also gets speaker labels. A sentence can set "gain" (quieter
+speech) and "pauseAfter" (seconds of silence after it). Writes library.json and the
 audio files into the output directory.
 
 The app is sandboxed, so the output has to be inside its container:
@@ -17,6 +18,7 @@ The app is sandboxed, so the output has to be inside its container:
 Quit the installed Voicely first; it shares the bundle identifier.
 """
 
+import array
 import json
 import subprocess
 import sys
@@ -45,10 +47,15 @@ def build_audio(note: dict, out_dir: Path) -> tuple[str, list[dict]]:
             with wave.open(str(piece)) as reader:
                 assert reader.getnchannels() == 1 and reader.getsampwidth() == 2
                 audio = reader.readframes(reader.getnframes())
+            if "gain" in sentence:
+                # Quieter speech, e.g. chatter after a meeting for the suggested end cut.
+                samples = array.array("h", audio)
+                audio = array.array("h", (int(s * sentence["gain"]) for s in samples)).tobytes()
             start = len(frames) / 2 / SAMPLE_RATE
             frames += audio
             timed.append({"text": sentence["text"], "start": round(start, 3), "end": round(len(frames) / 2 / SAMPLE_RATE, 3)})
-            frames += pause
+            # "pauseAfter" leaves a longer silence, e.g. a recorder left running after a meeting.
+            frames += bytes(int(SAMPLE_RATE * sentence["pauseAfter"]) * 2) if "pauseAfter" in sentence else pause
         joined = Path(tmp) / "joined.wav"
         with wave.open(str(joined), "wb") as writer:
             writer.setnchannels(1)

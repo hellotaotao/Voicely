@@ -2360,7 +2360,8 @@ struct VoiceNoteDetailView: View {
         if let trimCut { return [line(trimCut)] }
         guard let trimSuggestions, trimSuggestions.input == trimSuggestionInput else { return [] }
         var lines: [TranscriptCutLine] = []
-        if let start = trimSuggestions.result.start, let phrase = start.phrase,
+        // The quoted words come from the stored text; show them in the chosen Chinese script.
+        if let start = trimSuggestions.result.start, let phrase = start.phrase.map(ChineseScriptSetting.shared.display),
            !dismissedSuggestions.contains(start.cut) {
             lines.append(line(start.cut, suggestion: String(localized:
                 "The meeting may have started here: it gets louder and someone says “\(phrase)”."
@@ -2368,7 +2369,7 @@ struct VoiceNoteDetailView: View {
         }
         if let end = trimSuggestions.result.end, !dismissedSuggestions.contains(end.cut),
            !lines.contains(where: { $0.cut == end.cut }) {
-            let reason = end.phrase.map { phrase in
+            let reason = end.phrase.map(ChineseScriptSetting.shared.display).map { phrase in
                 String(localized: "The meeting may have ended here: it gets quieter after “\(phrase)”.")
             } ?? String(localized: "The meeting may have ended here: it gets much quieter after this.")
             lines.append(line(end.cut, suggestion: reason))

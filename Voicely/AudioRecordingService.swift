@@ -137,6 +137,52 @@ enum MicrophoneSettings {
 }
 #endif
 
+/// Notices a recording that looks alive but captures nothing, as when the
+/// microphone was unplugged and no notification said so. While capture is
+/// running (not paused), frames written to the file must keep advancing.
+/// After `stallThreshold` seconds without new frames it asks for a restart,
+/// then again every `retryInterval`; once `maxRestarts` restarts have not
+/// helped it gives up, and the recording is ended with what it has.
+struct CaptureStallWatchdog {
+    enum Action: Equatable {
+        case none
+        case restart
+        case giveUp
+    }
+
+    var stallThreshold: TimeInterval = 3
+    var retryInterval: TimeInterval = 2
+    var maxRestarts = 4
+
+    private var lastFramePosition: Int64 = 0
+    private var lastAdvance: TimeInterval = 0
+    private var lastRestart: TimeInterval?
+    private var restarts = 0
+
+    /// Starts watching from now, as when capture starts or resumes.
+    mutating func reset(framePosition: Int64, now: TimeInterval) {
+        lastFramePosition = framePosition
+        lastAdvance = now
+        lastRestart = nil
+        restarts = 0
+    }
+
+    /// `now` must not count time the device slept (system uptime does not),
+    /// or a Mac waking from sleep would look stalled for the whole nap.
+    mutating func observe(framePosition: Int64, now: TimeInterval) -> Action {
+        if framePosition != lastFramePosition {
+            reset(framePosition: framePosition, now: now)
+            return .none
+        }
+        guard now - lastAdvance >= stallThreshold else { return .none }
+        if let lastRestart, now - lastRestart < retryInterval { return .none }
+        guard restarts < maxRestarts else { return .giveUp }
+        restarts += 1
+        lastRestart = now
+        return .restart
+    }
+}
+
 /// The elapsed time shown while recording, as whole seconds. Kept apart from
 /// `AudioRecordingService`: the library and the open note observe the service,
 /// and when the 10 Hz duration tick was published there it redrew both ten
@@ -173,6 +219,9 @@ class AudioRecordingService: ObservableObject {
     /// Set when a recording could not start because no microphone is
     /// connected, as on a Mac mini or Mac Studio without one.
     @Published var isShowingNoMicrophoneNotice = false
+    /// Names the microphone a recording moved to after its input changed
+    /// mid-recording. Cleared a few seconds later.
+    @Published private(set) var microphoneSwitchNotice: String?
     /// True from the moment startRecording begins, including while the
     /// microphone prompt is up, until it returns.
     private var isStartingCapture = false
@@ -211,6 +260,29 @@ class AudioRecordingService: ObservableObject {
     private let sharedState = OSAllocatedUnfairLock<SharedState>(initialState: SharedState())
 
     private var engine: AVAudioEngine?
+    /// The format the current engine's tap was installed with.
+    private var captureInputFormat: AVAudioFormat?
+    /// The input the current engine started on. Read at start: by the time
+    /// a change is reported, the route already names the new input.
+    private var captureInputName: String?
+    private var configurationObserver: NSObjectProtocol?
+    private var stallWatchdog = CaptureStallWatchdog()
+    private var switchNoticeTask: Task<Void, Never>?
+
+    /// What the speech model takes, and what the recording file holds whatever
+    /// the microphone delivers: 16 kHz Float32 mono.
+    nonisolated static let recordingFileFormat = AVAudioFormat(
+        commonFormat: .pcmFormatFloat32,
+        sampleRate: 16000,
+        channels: 1,
+        interleaved: false
+    )!
+
+    private enum CaptureStartFailure: Error {
+        case noUsableInput
+        case unsupportedFormat
+        case engineStart(Error)
+    }
     private struct AudioWriteTargets: @unchecked Sendable {
         var file: AVAudioFile?
         var converter: AVAudioConverter?
@@ -243,6 +315,9 @@ class AudioRecordingService: ObservableObject {
             NotificationCenter.default.removeObserver(interruptionObserver)
         }
         #endif
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
+        }
     }
 
     // MARK: Interruptions
@@ -420,51 +495,14 @@ class AudioRecordingService: ObservableObject {
 
         pendingM4AURL = m4aURL
 
-        // Target format: 16 kHz Float32 mono (what the speech model takes)
-        let targetFormat = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: 16000,
-            channels: 1,
-            interleaved: false
-        )!
-
         do {
-            let file = try AVAudioFile(forWriting: pcmURL, settings: targetFormat.settings)
+            let file = try AVAudioFile(forWriting: pcmURL, settings: Self.recordingFileFormat.settings)
             writeTargets.withLock { $0.file = file }
         } catch {
             debugLog("❌ [AudioRecordingService] Failed to create PCM file: \(error)")
             return nil
         }
 
-        let newEngine = AVAudioEngine()
-        engine = newEngine
-        let inputNode = newEngine.inputNode
-        let inputFormat = inputNode.outputFormat(forBus: 0)
-
-        // A Mac with no microphone attached reports a 0 Hz, 0-channel input,
-        // and installing a tap on that raises an exception.
-        guard Self.isUsableInput(inputFormat) else {
-            debugLog("❌ [AudioRecordingService] No usable audio input: \(inputFormat)")
-            engine = nil
-            writeTargets.withLock { $0 = AudioWriteTargets() }
-            try? FileManager.default.removeItem(at: pcmURL)
-            pendingM4AURL = nil
-            isShowingNoMicrophoneNotice = true
-            return nil
-        }
-
-        // Avoid Catalyst's implicit stereo-to-mono conversion for USB microphones.
-        // Mix channels explicitly; the converter only changes the sample rate.
-        guard let monoInputFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32,
-            sampleRate: inputFormat.sampleRate, channels: 1, interleaved: false),
-              let converter = AVAudioConverter(from: monoInputFormat, to: targetFormat) else {
-            engine = nil
-            writeTargets.withLock { $0 = AudioWriteTargets() }
-            return nil
-        }
-        writeTargets.withLock { $0.converter = converter }
-
-        currentPCMFileURL = pcmURL
         sharedState.withLock { state in
             state.framePosition = 0
             state.latestLevel = 0
@@ -472,53 +510,25 @@ class AudioRecordingService: ObservableObject {
             state.writeFailed = false
         }
 
-        #if DEBUG
-        // Construct the log on the main actor, never lazily inside the audio tap.
-        let tapPerformanceLog = OSLog(subsystem: "com.hellotaotao.Voicely", category: "AudioTapPerformance")
-        #endif
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
-            #if DEBUG
-            let measureTap = tapPerformanceLog.signpostsEnabled
-            let signpostID = measureTap ? OSSignpostID(log: tapPerformanceLog) : .invalid
-            let startedAt = measureTap ? DispatchTime.now().uptimeNanoseconds : 0
-            if measureTap {
-                os_signpost(.begin, log: tapPerformanceLog, name: "AudioTap", signpostID: signpostID)
-            }
-            defer {
-                if measureTap {
-                    let elapsed = DispatchTime.now().uptimeNanoseconds - startedAt
-                    os_signpost(.end, log: tapPerformanceLog, name: "AudioTap", signpostID: signpostID)
-                    let timing = AudioTapTiming(frameCount: buffer.frameLength, sampleRate: buffer.format.sampleRate)
-                    if timing.exceedsBufferPeriod(elapsedNanoseconds: elapsed) {
-                        os_signpost(.event, log: tapPerformanceLog, name: "AudioTapExceededBufferPeriod",
-                                    signpostID: signpostID, "elapsed_ns=%llu frames=%u sample_rate=%f",
-                                    elapsed, buffer.frameLength, buffer.format.sampleRate)
-                    }
-                }
-            }
-            #endif
-            guard let mono = Self.mixedDownToMono(buffer) else { return }
-            self?.processTapBuffer(mono, inputFormat: monoInputFormat, outputFormat: targetFormat)
-        }
-        newEngine.prepare()
-
         do {
-            try newEngine.start()
+            engine = try startCaptureEngine()
         } catch {
-            debugLog("❌ [AudioRecordingService] Engine start failed: \(error)")
-            inputNode.removeTap(onBus: 0)
-            engine = nil
+            debugLog("❌ [AudioRecordingService] Capture did not start: \(error)")
             writeTargets.withLock { $0 = AudioWriteTargets() }
-            currentPCMFileURL = nil
+            try? FileManager.default.removeItem(at: pcmURL)
+            pendingM4AURL = nil
+            if case CaptureStartFailure.noUsableInput = error {
+                isShowingNoMicrophoneNotice = true
+            }
             return nil
         }
+        currentPCMFileURL = pcmURL
 
         isRecording = true
         isPaused = false
         recordingDuration = 0
 
         startUITimer()
-
         debugLog("✅ [AudioRecordingService] Recording started → \(m4aURL.lastPathComponent)")
         return m4aURL.lastPathComponent
     }
@@ -529,13 +539,14 @@ class AudioRecordingService: ObservableObject {
     /// Kicks off PCM→M4A conversion in the background.
     /// Returns the M4A filename and recorded duration immediately.
     func stopRecording() -> RecordingStopResult {
-        guard isRecording, let eng = engine else {
+        // The engine can be missing: after the microphone went away and no
+        // restart has worked yet, the file still holds everything until then.
+        guard isRecording else {
             return RecordingStopResult(filePath: nil, duration: 0)
         }
 
-        eng.inputNode.removeTap(onBus: 0)
-        eng.stop()
-        engine = nil
+        stopCaptureEngine()
+        clearMicrophoneSwitchNotice()
 
         // Wait for any in-flight write before closing the file and starting export.
         writeTargets.withLock { $0 = AudioWriteTargets() }
@@ -579,7 +590,7 @@ class AudioRecordingService: ObservableObject {
     // MARK: Pause / Resume
 
     func pauseRecording() {
-        guard isRecording, !isPaused, engine != nil else { return }
+        guard isRecording, !isPaused else { return }
         // Keep the engine (and mic IO) running and only suspend file writes:
         // iOS refuses to restart input IO from the background, so stopping IO
         // here would make resume impossible from the lock screen Live Activity.
@@ -591,16 +602,14 @@ class AudioRecordingService: ObservableObject {
 
     @discardableResult
     func resumeRecording() -> Bool {
-        guard isRecording, isPaused, let eng = engine else { return false }
-        if !eng.isRunning {
-            // Engine actually stopped (e.g. after an interruption) — needs a
-            // real IO restart, which only works in the foreground. This rare path
-            // stays synchronous because lock-screen controls need an immediate answer.
-            do {
-                try Self.configureForCapture(audioSession)
-                try eng.start()
-            } catch {
-                debugLog("❌ [AudioRecordingService] Resume failed: \(error)")
+        guard isRecording, isPaused else { return false }
+        if engine?.isRunning != true {
+            // Capture actually stopped (an interruption, or the microphone
+            // changed while paused) and needs a real IO restart, which only works
+            // in the foreground. This rare path stays synchronous because
+            // lock-screen controls need an immediate answer.
+            guard restartCapture() else {
+                debugLog("❌ [AudioRecordingService] Resume failed: capture did not restart")
                 return false
             }
         }
@@ -611,10 +620,186 @@ class AudioRecordingService: ObservableObject {
         return true
     }
 
+    // MARK: Capture engine
+
+    /// Builds an engine on the current input, points the converter at that
+    /// input's format, installs the tap and starts it. The recording file is
+    /// left as it is, so a restart keeps writing where the last engine stopped.
+    private func startCaptureEngine() throws -> AVAudioEngine {
+        let newEngine = AVAudioEngine()
+        let inputNode = newEngine.inputNode
+        let inputFormat = inputNode.outputFormat(forBus: 0)
+
+        // A Mac with no microphone attached reports a 0 Hz, 0-channel input,
+        // and installing a tap on that raises an exception.
+        guard Self.isUsableInput(inputFormat) else {
+            debugLog("❌ [AudioRecordingService] No usable audio input: \(inputFormat)")
+            throw CaptureStartFailure.noUsableInput
+        }
+
+        // Avoid Catalyst's implicit stereo-to-mono conversion for USB microphones.
+        // Mix channels explicitly; the converter only changes the sample rate.
+        let targetFormat = Self.recordingFileFormat
+        guard let monoInputFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32,
+            sampleRate: inputFormat.sampleRate, channels: 1, interleaved: false),
+              let converter = AVAudioConverter(from: monoInputFormat, to: targetFormat) else {
+            throw CaptureStartFailure.unsupportedFormat
+        }
+        writeTargets.withLock { $0.converter = converter }
+
+        #if DEBUG
+        // Construct the log on the main actor, never lazily inside the audio tap.
+        let tapPerformanceLog = OSLog(subsystem: "com.hellotaotao.Voicely", category: "AudioTapPerformance")
+        #endif
+        inputNode.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
+            #if DEBUG
+            let measureTap = tapPerformanceLog.signpostsEnabled
+            let signpostID = measureTap ? OSSignpostID(log: tapPerformanceLog) : .invalid
+            let startedAt = measureTap ? DispatchTime.now().uptimeNanoseconds : 0
+            if measureTap {
+                os_signpost(.begin, log: tapPerformanceLog, name: "AudioTap", signpostID: signpostID)
+            }
+            defer {
+                if measureTap {
+                    let elapsed = DispatchTime.now().uptimeNanoseconds - startedAt
+                    os_signpost(.end, log: tapPerformanceLog, name: "AudioTap", signpostID: signpostID)
+                    let timing = AudioTapTiming(frameCount: buffer.frameLength, sampleRate: buffer.format.sampleRate)
+                    if timing.exceedsBufferPeriod(elapsedNanoseconds: elapsed) {
+                        os_signpost(.event, log: tapPerformanceLog, name: "AudioTapExceededBufferPeriod",
+                                    signpostID: signpostID, "elapsed_ns=%llu frames=%u sample_rate=%f",
+                                    elapsed, buffer.frameLength, buffer.format.sampleRate)
+                    }
+                }
+            }
+            #endif
+            guard let mono = Self.mixedDownToMono(buffer) else { return }
+            self?.processTapBuffer(mono, inputFormat: monoInputFormat, outputFormat: targetFormat)
+        }
+        newEngine.prepare()
+
+        do {
+            try newEngine.start()
+        } catch {
+            inputNode.removeTap(onBus: 0)
+            throw CaptureStartFailure.engineStart(error)
+        }
+
+        captureInputFormat = inputFormat
+        captureInputName = Self.currentInputName()
+        observeConfigurationChanges(of: newEngine)
+        return newEngine
+    }
+
+    private func stopCaptureEngine() {
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
+            self.configurationObserver = nil
+        }
+        if let engine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+        engine = nil
+        captureInputFormat = nil
+        captureInputName = nil
+    }
+
+    /// The engine stops itself when its input or output hardware changes: a
+    /// microphone unplugged or out of battery, AirPods connected, a different
+    /// input picked in System Settings. Nothing was captured after that until
+    /// this restart existed.
+    private func observeConfigurationChanges(of observedEngine: AVAudioEngine) {
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
+        }
+        configurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: observedEngine,
+            queue: .main
+        ) { [weak self, weak observedEngine] _ in
+            MainActor.assumeIsolated {
+                guard let self, let observedEngine else { return }
+                self.handleConfigurationChange(of: observedEngine)
+            }
+        }
+    }
+
+    private func handleConfigurationChange(of changedEngine: AVAudioEngine) {
+        guard isRecording, let engine, engine === changedEngine else { return }
+        // An output-only change can leave capture running on the same input.
+        if engine.isRunning, engine.inputNode.outputFormat(forBus: 0) == captureInputFormat {
+            return
+        }
+        debugLog("⚠️ [AudioRecordingService] Audio hardware changed — restarting capture")
+        // If no input is ready yet, the stall watchdog keeps retrying and ends
+        // the recording when none comes back.
+        restartCapture()
+    }
+
+    /// Replaces the engine with one on the current input and keeps writing to
+    /// the same file. Returns whether capture is running again.
+    @discardableResult
+    private func restartCapture() -> Bool {
+        guard isRecording else { return false }
+        let previousInput = captureInputName
+        stopCaptureEngine()
+        #if !os(macOS) || targetEnvironment(macCatalyst)
+        // A route change can leave the session needing activation again.
+        try? Self.configureForCapture(audioSession)
+        #endif
+        do {
+            engine = try startCaptureEngine()
+        } catch {
+            debugLog("❌ [AudioRecordingService] Capture restart failed: \(error)")
+            return false
+        }
+        let input = captureInputName
+        debugLog("✅ [AudioRecordingService] Capture restarted on \(input ?? "unknown input")")
+        if let input, input != previousInput {
+            showMicrophoneSwitchNotice(String(localized: "Now recording from \(input)"))
+        }
+        return true
+    }
+
+    private nonisolated static func currentInputName() -> String? {
+        #if !os(macOS) || targetEnvironment(macCatalyst)
+        let name = AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName
+        return name?.isEmpty == false ? name : nil
+        #else
+        return nil
+        #endif
+    }
+
+    private func showMicrophoneSwitchNotice(_ text: String) {
+        switchNoticeTask?.cancel()
+        microphoneSwitchNotice = text
+        switchNoticeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.microphoneSwitchNotice = nil
+        }
+    }
+
+    private func clearMicrophoneSwitchNotice() {
+        switchNoticeTask?.cancel()
+        switchNoticeTask = nil
+        microphoneSwitchNotice = nil
+    }
+
+    private func endRecordingAfterMicrophoneLost() {
+        guard isRecording else { return }
+        debugLog("⚠️ [AudioRecordingService] No microphone captures audio — ending recording")
+        NotificationCenter.default.post(name: .recordingStoppedAfterMicrophoneLost, object: self)
+    }
+
     // MARK: UI timer (single 10 Hz tick)
 
     private func startUITimer() {
         stopUITimer()
+        stallWatchdog.reset(
+            framePosition: currentFramePosition,
+            now: ProcessInfo.processInfo.systemUptime
+        )
         recordingTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.tickUIFromSharedState()
@@ -759,8 +944,20 @@ class AudioRecordingService: ObservableObject {
     /// Only publishes the duration; the waveform pulls the raw level itself
     /// via peekAudioLevel() at its own render cadence.
     private func tickUIFromSharedState() {
-        let framePosition = sharedState.withLock { $0.framePosition }
+        let (framePosition, writeFailed) = sharedState.withLock { ($0.framePosition, $0.writeFailed) }
         recordingDuration = Double(framePosition) / 16000.0
+
+        // A failed write ends the recording on its own path.
+        guard isRecording, !isPaused, !writeFailed else { return }
+        switch stallWatchdog.observe(framePosition: framePosition, now: ProcessInfo.processInfo.systemUptime) {
+        case .none:
+            break
+        case .restart:
+            debugLog("⚠️ [AudioRecordingService] No audio captured for a while — restarting capture")
+            restartCapture()
+        case .giveUp:
+            endRecordingAfterMicrophoneLost()
+        }
     }
 
     /// Live PCM files are named `<prefix><unixSeconds>_<uuid>.caf`; launch recovery

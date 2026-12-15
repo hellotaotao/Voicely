@@ -154,6 +154,10 @@ struct ContentView: View {
             recordingSession.stopDueToInterruption()
             recordingInterruptionNotice = String(localized: "Voicely could not save more audio, so the recording was stopped. The device may be out of storage. What you recorded up to that point has been kept.")
         }
+        .onReceive(NotificationCenter.default.publisher(for: .recordingStoppedAfterMicrophoneLost)) { _ in
+            recordingSession.stopDueToInterruption()
+            recordingInterruptionNotice = String(localized: "The microphone was disconnected and no other microphone could take over, so the recording was stopped. What you recorded up to that point has been saved.")
+        }
         .onOpenURL { url in
             handleIncomingURL(url)
         }
@@ -1767,8 +1771,27 @@ struct RecordingControls: View {
             if let schedule = session.stopSchedule {
                 RecordingStopStatusRow(session: session, schedule: schedule)
             }
+            if let notice = audioService.microphoneSwitchNotice {
+                microphoneSwitchRow(notice)
+            }
             recordingButtonsRow
         }
+        .animation(.easeInOut(duration: 0.2), value: audioService.microphoneSwitchNotice)
+    }
+
+    private func microphoneSwitchRow(_ notice: String) -> some View {
+        Label(notice, systemImage: "mic.fill")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+            )
+            .transition(.opacity)
     }
 
     /// A recording with English & European chosen says so, and can switch to

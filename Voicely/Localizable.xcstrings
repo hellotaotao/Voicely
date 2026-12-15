@@ -2730,6 +2730,64 @@
         }
       }
     },
+    "Now recording from %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufnahme läuft jetzt über %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora se graba con %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrement en cours avec %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@で録音しています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이제 %@(으)로 녹음 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gravando agora com %@"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已改用「%@」錄音"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已改用“%@”录音"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已改用「%@」錄音"
+          }
+        }
+      }
+    },
     "Playback is unavailable while recording.": {
       "localizations": {
         "de": {
@@ -2784,6 +2842,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "錄音期間無法播放。"
+          }
+        }
+      }
+    },
+    "The microphone was disconnected and no other microphone could take over, so the recording was stopped. What you recorded up to that point has been saved.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Mikrofon wurde getrennt und kein anderes Mikrofon konnte übernehmen, daher wurde die Aufnahme beendet. Das bis dahin Aufgenommene wurde gesichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El micrófono se desconectó y ningún otro micrófono pudo continuar, así que la grabación se detuvo. Lo grabado hasta ese momento se guardó."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le micro a été déconnecté et aucun autre micro n’a pu prendre le relais, l’enregistrement a donc été arrêté. Ce qui a été enregistré jusque-là est conservé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイクが切断され、代わりに使えるマイクがなかったため、録音を停止しました。それまでの録音は保存されています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크 연결이 끊겼고 대신 사용할 마이크가 없어 녹음을 중지했습니다. 그때까지 녹음한 내용은 저장되었습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O microfone foi desconectado e nenhum outro microfone pôde assumir, então a gravação foi interrompida. O que foi gravado até então foi salvo."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麥克風已斷開，又沒有其他麥克風可以接上，所以錄音已停止。之前錄下的部分已經儲存。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麦克风断开了，也没有其他麦克风可以接上，所以录音已停止。之前录下的部分已经保存。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麥克風已斷開，又沒有其他麥克風可以接上，所以錄音已停止。之前錄下的部分已經儲存。"
           }
         }
       }

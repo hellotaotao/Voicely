@@ -18,6 +18,9 @@ extension Notification.Name {
     /// Posted when the recording file cannot take more audio, as on a full
     /// disk. The recording is finalized with what was written up to then.
     static let recordingStoppedAfterWriteFailure = Notification.Name("VoicelyRecordingStoppedAfterWriteFailure")
+    /// Posted when the microphone went away and no other input could take
+    /// over. The recording is finalized with what was captured up to then.
+    static let recordingStoppedAfterMicrophoneLost = Notification.Name("VoicelyRecordingStoppedAfterMicrophoneLost")
     /// Posted by the Settings… menu item (Command-comma).
     static let openSettings = Notification.Name("VoicelyOpenSettings")
 }

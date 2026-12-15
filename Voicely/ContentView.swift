@@ -30,9 +30,6 @@ struct ContentView: View {
     @State private var draggingNoteID: UUID?
     @State private var showingSettings = false
     @State private var didSetupServices = false
-    @State private var startRecordingQuickActionID = UUID()
-    @State private var togglePauseQuickActionID = UUID()
-    @State private var recordingInterruptionID = UUID()
     @State private var recordingInterruptionNotice: String?
     @State private var inboundAudioImportError: String?
     @State private var shouldShowFirstLaunchOnboarding = FirstLaunchOnboarding.shouldPresent()
@@ -150,11 +147,11 @@ struct ContentView: View {
             consumePendingStartRecordingQuickActionIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: .recordingInterruptedBySystem)) { _ in
-            recordingInterruptionID = UUID()
+            recordingSession.stopDueToInterruption()
             recordingInterruptionNotice = String(localized: "An incoming call or another app interrupted recording. What you recorded so far has been saved. Start a new recording to continue.")
         }
         .onReceive(NotificationCenter.default.publisher(for: .recordingStoppedAfterWriteFailure)) { _ in
-            recordingInterruptionID = UUID()
+            recordingSession.stopDueToInterruption()
             recordingInterruptionNotice = String(localized: "Voicely could not save more audio, so the recording was stopped. The device may be out of storage. What you recorded up to that point has been kept.")
         }
         .onOpenURL { url in
@@ -586,9 +583,6 @@ struct ContentView: View {
             session: recordingSession,
             audioService: audioService,
             transcriptionService: transcriptionService,
-            startRecordingQuickActionID: startRecordingQuickActionID,
-            togglePauseQuickActionID: togglePauseQuickActionID,
-            recordingInterruptionID: recordingInterruptionID,
             onManageModels: {
                 showingSettings = true
             },
@@ -1143,12 +1137,16 @@ struct ContentView: View {
         requestStartRecordingFromQuickAction()
     }
 
+    /// Starts here rather than through the recording bar: on a phone the bar is
+    /// not on a note's page until a recording runs, so a request that arrived
+    /// there was consumed and nothing started. The list, where the bar is, shows.
     private func requestStartRecordingFromQuickAction() {
-        startRecordingQuickActionID = UUID()
+        if !usesSplitLayout { compactNavigationPath = [] }
+        recordingSession.startRecordingFromQuickAction()
     }
 
     private func requestTogglePauseFromQuickAction() {
-        togglePauseQuickActionID = UUID()
+        recordingSession.togglePauseResumeFromQuickAction()
     }
 
     private func deleteNotes(_ notes: [VoiceNote]) {
@@ -1509,9 +1507,6 @@ struct RecordingControls: View {
     @ObservedObject var transcriptionService: TranscriptionService
     @ObservedObject private var englishModel = EnglishModelDownload.shared
     @ObservedObject private var warmUpStatus = ModelWarmUpStatus.shared
-    let startRecordingQuickActionID: UUID
-    let togglePauseQuickActionID: UUID
-    let recordingInterruptionID: UUID
     let onManageModels: () -> Void
     /// iPad mini's portrait sidebar (296 pt) leaves too little room at the
     /// usual spacing: the waveform shrank to two bars and the language name was cut.
@@ -1587,15 +1582,6 @@ struct RecordingControls: View {
         .shadow(color: Color.black.opacity(0.28), radius: 22, x: 0, y: 12)
         .animation(.spring(response: 0.25, dampingFraction: 0.85), value: controlPhase)
         .animation(.spring(response: 0.25, dampingFraction: 0.85), value: audioService.isPaused)
-        .onChange(of: startRecordingQuickActionID) { _, _ in
-            session.startRecordingFromQuickAction()
-        }
-        .onChange(of: togglePauseQuickActionID) { _, _ in
-            session.togglePauseResumeFromQuickAction()
-        }
-        .onChange(of: recordingInterruptionID) { _, _ in
-            session.stopDueToInterruption()
-        }
         .onAppear {
             audioService.prewarmRecordingSessionIfPossible()
             session.registerLiveActivityControls()

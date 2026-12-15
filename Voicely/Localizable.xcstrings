@@ -2730,6 +2730,238 @@
         }
       }
     },
+    "No sound from %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Ton von %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No llega sonido de %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun son de %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@から音が入っていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@에서 소리가 들어오지 않습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum som de %@"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」沒有聲音"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”没有声音"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」沒有聲音"
+          }
+        }
+      }
+    },
+    "No sound from the microphone": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Ton vom Mikrofon"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No llega sonido del micrófono"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun son du micro"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイクから音が入っていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크에서 소리가 들어오지 않습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum som do microfone"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麥克風沒有聲音"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麦克风没有声音"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麥克風沒有聲音"
+          }
+        }
+      }
+    },
+    "No sound has come from %@ for 10 seconds. Check that the right microphone is connected and selected.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seit 10 Sekunden kommt kein Ton von %@. Prüfe, ob das richtige Mikrofon angeschlossen und ausgewählt ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hace 10 segundos que no llega sonido de %@. Comprueba que el micrófono correcto esté conectado y seleccionado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun son ne vient de %@ depuis 10 secondes. Vérifiez que le bon micro est branché et sélectionné."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@から10秒間音が入っていません。正しいマイクが接続され、選択されているか確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@에서 10초 동안 소리가 들어오지 않았습니다. 올바른 마이크가 연결되어 선택되어 있는지 확인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Há 10 segundos não chega som de %@. Verifique se o microfone certo está conectado e selecionado."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」已經 10 秒沒有聲音。請檢查是否接上並選了正確的麥克風。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”已经 10 秒没有声音。请检查是否接上并选了正确的麦克风。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」已經 10 秒沒有聲音。請檢查是否接上並選了正確的麥克風。"
+          }
+        }
+      }
+    },
+    "No sound has come from the microphone for 10 seconds. Check that the right microphone is connected and selected.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seit 10 Sekunden kommt kein Ton vom Mikrofon. Prüfe, ob das richtige Mikrofon angeschlossen und ausgewählt ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hace 10 segundos que no llega sonido del micrófono. Comprueba que el micrófono correcto esté conectado y seleccionado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun son ne vient du micro depuis 10 secondes. Vérifiez que le bon micro est branché et sélectionné."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マイクから10秒間音が入っていません。正しいマイクが接続され、選択されているか確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마이크에서 10초 동안 소리가 들어오지 않았습니다. 올바른 마이크가 연결되어 선택되어 있는지 확인하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Há 10 segundos não chega som do microfone. Verifique se o microfone certo está conectado e selecionado."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麥克風已經 10 秒沒有聲音。請檢查是否接上並選了正確的麥克風。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麦克风已经 10 秒没有声音。请检查是否接上并选了正确的麦克风。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麥克風已經 10 秒沒有聲音。請檢查是否接上並選了正確的麥克風。"
+          }
+        }
+      }
+    },
     "Now recording from %@": {
       "localizations": {
         "de": {
@@ -2958,6 +3190,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "Voicely 無法開啟你的筆記"
+          }
+        }
+      }
+    },
+    "Voicely is recording silence": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voicely nimmt nur Stille auf"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voicely está grabando silencio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voicely enregistre du silence"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voicely は無音を録音しています"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voicely가 무음을 녹음하고 있습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Voicely está gravando silêncio"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voicely 正在錄靜音"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voicely 正在录静音"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voicely 正在錄靜音"
           }
         }
       }

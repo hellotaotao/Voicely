@@ -30,6 +30,7 @@ enum AccessibilityIdentifiers {
         static let recordingStopStatus = "RecordingStopStatus"
         static let extendRecordingButton = "ExtendRecordingButton"
         static let recordingLanguageStatus = "RecordingLanguageStatus"
+        static let silentInputNotice = "SilentInputNotice"
         static let switchToAutoDetectButton = "SwitchToAutoDetectButton"
         static let recordingTimerMinutes = "RecordingTimerMinutes"
         static let recordingTimerSetButton = "RecordingTimerSetButton"

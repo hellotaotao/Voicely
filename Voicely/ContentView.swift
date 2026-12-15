@@ -1771,12 +1771,32 @@ struct RecordingControls: View {
             if let schedule = session.stopSchedule {
                 RecordingStopStatusRow(session: session, schedule: schedule)
             }
+            if let notice = audioService.silentInputNotice {
+                silentInputRow(notice)
+            }
             if let notice = audioService.microphoneSwitchNotice {
                 microphoneSwitchRow(notice)
             }
             recordingButtonsRow
         }
         .animation(.easeInOut(duration: 0.2), value: audioService.microphoneSwitchNotice)
+        .animation(.easeInOut(duration: 0.2), value: audioService.silentInputNotice)
+    }
+
+    private func silentInputRow(_ notice: String) -> some View {
+        Label(notice, systemImage: "mic.slash.fill")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.orange)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.orange.opacity(0.12))
+            )
+            .transition(.opacity)
+            .accessibilityIdentifier(AccessibilityIdentifiers.Library.silentInputNotice)
     }
 
     private func microphoneSwitchRow(_ notice: String) -> some View {

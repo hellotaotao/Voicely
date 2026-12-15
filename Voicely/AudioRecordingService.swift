@@ -183,6 +183,27 @@ struct CaptureStallWatchdog {
     }
 }
 
+/// Counts how long a recording has captured nothing but exact digital zeros.
+/// A real microphone always picks up some noise, even in a quiet room; exact
+/// zeros come from a virtual input (a Mac mini whose only microphone was
+/// unplugged falls back to one) or from a broken conversion.
+struct SilentInputTracker {
+    /// Ten seconds of 16 kHz audio.
+    static let thresholdFrames: Int64 = 10 * 16000
+
+    private(set) var silentFrames: Int64 = 0
+
+    var isSilentTooLong: Bool { silentFrames >= Self.thresholdFrames }
+
+    mutating func record(frames: Int64, isDigitalSilence: Bool) {
+        silentFrames = isDigitalSilence ? silentFrames + frames : 0
+    }
+
+    mutating func reset() {
+        silentFrames = 0
+    }
+}
+
 /// The elapsed time shown while recording, as whole seconds. Kept apart from
 /// `AudioRecordingService`: the library and the open note observe the service,
 /// and when the 10 Hz duration tick was published there it redrew both ten
@@ -222,6 +243,9 @@ class AudioRecordingService: ObservableObject {
     /// Names the microphone a recording moved to after its input changed
     /// mid-recording. Cleared a few seconds later.
     @Published private(set) var microphoneSwitchNotice: String?
+    /// Set while the recording has captured only exact digital silence for
+    /// ten seconds or more; names the input when it is known.
+    @Published private(set) var silentInputNotice: String?
     /// True from the moment startRecording begins, including while the
     /// microphone prompt is up, until it returns.
     private var isStartingCapture = false
@@ -256,6 +280,7 @@ class AudioRecordingService: ObservableObject {
         /// A write to the recording file failed, as on a full disk. Nothing
         /// more is written, and the recording is being ended.
         var writeFailed = false
+        var silence = SilentInputTracker()
     }
     private let sharedState = OSAllocatedUnfairLock<SharedState>(initialState: SharedState())
 
@@ -508,6 +533,7 @@ class AudioRecordingService: ObservableObject {
             state.latestLevel = 0
             state.isWritingSuspended = false
             state.writeFailed = false
+            state.silence.reset()
         }
 
         do {
@@ -547,6 +573,7 @@ class AudioRecordingService: ObservableObject {
 
         stopCaptureEngine()
         clearMicrophoneSwitchNotice()
+        updateSilentInputNotice(isSilent: false)
 
         // Wait for any in-flight write before closing the file and starting export.
         writeTargets.withLock { $0 = AudioWriteTargets() }
@@ -753,6 +780,8 @@ class AudioRecordingService: ObservableObject {
             debugLog("❌ [AudioRecordingService] Capture restart failed: \(error)")
             return false
         }
+        // A new input gets its own ten seconds before it is called silent.
+        sharedState.withLock { $0.silence.reset() }
         let input = captureInputName
         debugLog("✅ [AudioRecordingService] Capture restarted on \(input ?? "unknown input")")
         if let input, input != previousInput {
@@ -784,6 +813,28 @@ class AudioRecordingService: ObservableObject {
         switchNoticeTask?.cancel()
         switchNoticeTask = nil
         microphoneSwitchNotice = nil
+    }
+
+    private func updateSilentInputNotice(isSilent: Bool) {
+        guard isSilent != (silentInputNotice != nil) else { return }
+        if isSilent {
+            let input = captureInputName
+            debugLog("⚠️ [AudioRecordingService] Only digital silence from \(input ?? "the input") for 10 s")
+            silentInputNotice = input.map { String(localized: "No sound from \($0)") }
+                ?? String(localized: "No sound from the microphone")
+            RecordingStopNotifier.shared.announceSilentInput(named: input)
+        } else {
+            silentInputNotice = nil
+            RecordingStopNotifier.shared.withdrawSilentInputNotice()
+        }
+    }
+
+    /// True when every sample is exactly zero, which no real microphone produces.
+    nonisolated static func isDigitalSilence(_ buffer: AVAudioPCMBuffer) -> Bool {
+        guard buffer.frameLength > 0, let data = buffer.floatChannelData?[0] else { return false }
+        var peak: Float = 0
+        vDSP_maxmgv(data, 1, &peak, vDSP_Length(buffer.frameLength))
+        return peak == 0
     }
 
     private func endRecordingAfterMicrophoneLost() {
@@ -900,10 +951,14 @@ class AudioRecordingService: ObservableObject {
         }
 
         let rms = computeRMS(outputBuffer)
+        let isDigitalSilence = Self.isDigitalSilence(outputBuffer)
 
         sharedState.withLock { state in
             state.framePosition += wroteFrames
             state.latestLevel = rms
+            if wroteFrames > 0 {
+                state.silence.record(frames: wroteFrames, isDigitalSilence: isDigitalSilence)
+            }
         }
     }
 
@@ -944,8 +999,11 @@ class AudioRecordingService: ObservableObject {
     /// Only publishes the duration; the waveform pulls the raw level itself
     /// via peekAudioLevel() at its own render cadence.
     private func tickUIFromSharedState() {
-        let (framePosition, writeFailed) = sharedState.withLock { ($0.framePosition, $0.writeFailed) }
+        let (framePosition, writeFailed, isSilent) = sharedState.withLock {
+            ($0.framePosition, $0.writeFailed, $0.silence.isSilentTooLong)
+        }
         recordingDuration = Double(framePosition) / 16000.0
+        if isRecording { updateSilentInputNotice(isSilent: isSilent) }
 
         // A failed write ends the recording on its own path.
         guard isRecording, !isPaused, !writeFailed else { return }

@@ -31,6 +31,8 @@ final class RecordingStopNotifier: NSObject, RecordingStopNotifying {
     static let stoppedCategory = "VoicelyRecordingStopped"
     private static let warningIdentifier = "VoicelyRecordingStopWarning"
     private static let stoppedIdentifier = "VoicelyRecordingStopped"
+    nonisolated static let silentInputCategory = "VoicelyRecordingSilentInput"
+    private static let silentInputIdentifier = "VoicelyRecordingSilentInput"
     private static let extendTenAction = "VoicelyExtend10"
     private static let extendThirtyAction = "VoicelyExtend30"
     private static let stopNowAction = "VoicelyStopNow"
@@ -57,6 +59,7 @@ final class RecordingStopNotifier: NSObject, RecordingStopNotifying {
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.warningCategory, actions: actions, intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.stoppedCategory, actions: [], intentIdentifiers: []),
+            UNNotificationCategory(identifier: Self.silentInputCategory, actions: [], intentIdentifiers: []),
         ])
     }
 
@@ -103,6 +106,24 @@ final class RecordingStopNotifier: NSObject, RecordingStopNotifying {
         center.add(UNNotificationRequest(identifier: Self.stoppedIdentifier, content: content, trigger: nil))
     }
 
+    /// Tells someone who is not looking at Voicely, as in a meeting app on the
+    /// Mac, that the recording is capturing silence. Never asks for permission:
+    /// without it the recording controls still say so.
+    func announceSilentInput(named inputName: String?) {
+        let content = UNMutableNotificationContent()
+        content.title = String(localized: "Voicely is recording silence")
+        content.body = inputName.map {
+            String(localized: "No sound has come from \($0) for 10 seconds. Check that the right microphone is connected and selected.")
+        } ?? String(localized: "No sound has come from the microphone for 10 seconds. Check that the right microphone is connected and selected.")
+        content.sound = .default
+        content.categoryIdentifier = Self.silentInputCategory
+        center.add(UNNotificationRequest(identifier: Self.silentInputIdentifier, content: content, trigger: nil))
+    }
+
+    func withdrawSilentInputNotice() {
+        center.removeDeliveredNotifications(withIdentifiers: [Self.silentInputIdentifier])
+    }
+
     fileprivate func handle(actionIdentifier: String) {
         let action: RecordingStopReminderAction
         switch actionIdentifier {
@@ -120,8 +141,12 @@ extension RecordingStopNotifier: UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        // The recording controls already show the countdown while the app is in front.
-        notification.request.content.categoryIdentifier == Self.warningCategory ? [] : [.banner, .list]
+        // The recording controls already show the countdown and the silent
+        // input while the app is in front.
+        switch notification.request.content.categoryIdentifier {
+        case Self.warningCategory, Self.silentInputCategory: return []
+        default: return [.banner, .list]
+        }
     }
 
     nonisolated func userNotificationCenter(

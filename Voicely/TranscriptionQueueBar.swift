@@ -65,7 +65,7 @@ extension TranscriptionWaitReason {
         case .pausedInBackground:
             return Text("Paused while the app was in the background. It resumes when you return.")
         case .startingSoon:
-            return Text("Waiting to start. It switches to live progress once the local task begins.")
+            return Text("Waiting to start. Progress will appear once this device begins transcribing.")
         }
     }
 }
@@ -162,7 +162,7 @@ struct TranscriptionQueueBar: View {
         }
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.primary.opacity(0.075), lineWidth: 1)
+                .stroke(VoicelyTheme.border, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }

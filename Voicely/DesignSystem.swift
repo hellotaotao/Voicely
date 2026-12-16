@@ -14,18 +14,49 @@ enum VoicelyTheme {
     static let accent = Color.accentColor
 
     static func accentTint(_ opacity: Double = 1.0) -> Color {
-        Color.accentColor.opacity(opacity)
+        accent.opacity(opacity)
     }
 
-    static let surface = Color(UIColor.secondarySystemGroupedBackground)
-    static let surfaceRaised = Color(UIColor.tertiarySystemGroupedBackground)
-    static let groupedBackground = Color(UIColor.systemGroupedBackground)
+    static let background = Color("background")
+    static let groupedBackground = background
+    static let surface = Color("surface")
+    static let surfaceRaised = Color("track")
+    static let border = Color("border")
 
-    static let hairline = Color.primary.opacity(0.08)
-    static let subtleBorder = Color.primary.opacity(0.05)
+    static let textPrimary = Color("textPrimary")
+    static let textSecondary = Color("textSecondary")
+    static let textStrong = Color("textStrong")
+    static let accentSoft = Color("accentSoft")
+    static let record = Color("record")
+    static let track = Color("track")
+    static let warningText = Color("warningText")
+
+    static let speaker1 = Color("speaker1")
+    static let speaker2 = Color("speaker2")
+    static let speaker3 = Color("speaker3")
+    static let onColor = Color("onColor")
+
+    static let barBackground = Color("barBackground")
+    static let barBorder = Color("barBorder")
+    static let barText = Color("barText")
+    static let barSecondary = Color("barSecondary")
+    static let barLine = Color("barLine")
+    static let barPauseFill = Color("barPauseFill")
+    static let barPill = Color("barPill")
+    static let barPillText = Color("barPillText")
+    static let waveform = Color("waveform")
+
+    static let hairline = border
+    static let subtleBorder = border
 
     static let cornerLarge: CGFloat = 20
     static let cornerSmall: CGFloat = 10
+
+    static func speakerColor(forOrderIndex index: Int) -> Color {
+        let palette = [speaker1, speaker2, speaker3]
+        let normalized = ((index % palette.count) + palette.count) % palette.count
+        return palette[normalized]
+    }
 }
 
 // MARK: - Waveform Bars
@@ -185,5 +216,39 @@ struct SectionHeaderLabel: View {
             .tracking(0.9)
             .foregroundStyle(.secondary)
             .textCase(.uppercase)
+    }
+}
+
+// MARK: - Pulsing Record Dot
+
+struct PulsingRecordDot: View {
+    var isPaused: Bool
+    var size: CGFloat = 9
+    @State private var isDimmed = false
+
+    var body: some View {
+        Circle()
+            .fill(isPaused ? VoicelyTheme.warningText : VoicelyTheme.record)
+            .frame(width: size, height: size)
+            .opacity(isPaused ? 0.85 : (isDimmed ? 0.32 : 1.0))
+            .onAppear {
+                updateAnimation(paused: isPaused)
+            }
+            .onChange(of: isPaused) { _, paused in
+                updateAnimation(paused: paused)
+            }
+    }
+
+    private func updateAnimation(paused: Bool) {
+        if paused {
+            withAnimation(.easeOut(duration: 0.2)) {
+                isDimmed = false
+            }
+        } else {
+            isDimmed = false
+            withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                isDimmed = true
+            }
+        }
     }
 }

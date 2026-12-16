@@ -383,9 +383,21 @@ struct TappableTranscriptView: UIViewRepresentable {
             let blankParagraph = NSMutableParagraphStyle()
             blankParagraph.minimumLineHeight = 10
             blankParagraph.maximumLineHeight = 10
+            var speakerOrderByID: [Int: Int] = [:]
+            var headingColorByLocation: [Int: UIColor] = [:]
+            for editable in speakerPresentation?.editableHeadings ?? [] {
+                let order = speakerOrderByID[editable.speakerID] ?? {
+                    let next = speakerOrderByID.count
+                    speakerOrderByID[editable.speakerID] = next
+                    return next
+                }()
+                headingColorByLocation[editable.range.location] = UIColor(VoicelyTheme.speakerColor(forOrderIndex: order))
+            }
+
             let display = text as NSString
             for heading in speakerPresentation?.headings ?? [] {
-                formatted.addAttributes([.font: headingFont, .foregroundColor: UIColor.secondaryLabel], range: heading)
+                let headingColor = headingColorByLocation[heading.location] ?? UIColor(VoicelyTheme.textSecondary)
+                formatted.addAttributes([.font: headingFont, .foregroundColor: headingColor], range: heading)
                 // Style the whole paragraph, including its terminating newline;
                 // no character or placeholder is inserted in the transcript.
                 formatted.addAttribute(.paragraphStyle, value: headingParagraph,

@@ -12,6 +12,8 @@ import SwiftUI
 struct NoteFolderBar: View {
     let folders: NoteFolderSet
     @Binding var filter: NoteFolderFilter
+    var style: MainScreenStyle = .cards
+    var horizontalInset: CGFloat = 20
     /// Returns whether the dropped note was moved.
     let onDropNote: (UUID, Int) -> Bool
     let onEditSlot: (Int) -> Void
@@ -20,30 +22,30 @@ struct NoteFolderBar: View {
     @State private var targetedItem: NoteFolderFilter?
     @State private var dropCount = 0
 
-    /// All, No Folder and four folders. Fewer items still take one column each,
-    /// so items keep their place as folders are added.
-    private static let columnCount = 2 + NoteFolderSlots.all.count
-
     private var items: [NoteFolderFilter] { folders.barItems }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 2) {
-            ForEach(items, id: \.self) { item in
-                itemView(item)
-                    .frame(maxWidth: .infinity)
-                    .zIndex(targetedItem == item ? 1 : 0)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .center, spacing: style == .cards ? 18 : 8) {
+                ForEach(items, id: \.self) { item in
+                    itemView(item)
+                        .zIndex(targetedItem == item ? 1 : 0)
+                }
             }
-            ForEach(items.count..<Self.columnCount, id: \.self) { _ in
-                Color.clear
-                    .frame(maxWidth: .infinity, maxHeight: 1)
+            .padding(.horizontal, horizontalInset)
+            .padding(.top, 6)
+            .padding(.bottom, style == .cards ? 0 : 8)
+            .animation(.easeInOut(duration: 0.2), value: items)
+        }
+        .overlay(alignment: .bottom) {
+            if style == .cards {
+                Rectangle()
+                    .fill(VoicelyTheme.border)
+                    .frame(height: 1)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: items)
         .sensoryFeedback(.selection, trigger: targetedItem) { _, newValue in newValue != nil }
-        .padding(.horizontal, 6)
-        .padding(.top, 6)
-        .padding(.bottom, 6)
-        .background(VoicelyTheme.groupedBackground)
+        .background(VoicelyTheme.background)
         .sensoryFeedback(.success, trigger: dropCount)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityIdentifiers.Library.folderBar)
@@ -62,32 +64,11 @@ struct NoteFolderBar: View {
                 filter = item
             }
         } label: {
-            // While a dragged note hovers here, the whole item grows, fills with the
-            // folder colour and gets an outline, so it still reads as "targeted" when
-            // the drag preview and the finger cover most of the icon.
-            VStack(spacing: 3) {
-                icon(for: item, isSelected: isSelected || isTargeted)
-                Text(label(for: item))
-                    .font(.caption2.weight(isSelected || isTargeted ? .semibold : .regular))
-                    .foregroundStyle(isTargeted ? Color.white : (isSelected ? Color.primary : Color.secondary))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+            if style == .cards {
+                underlineTabLabel(for: item, isSelected: isSelected, isTargeted: isTargeted)
+            } else {
+                capsuleTabLabel(for: item, isSelected: isSelected, isTargeted: isTargeted)
             }
-            .padding(.vertical, 4)
-            .padding(.horizontal, 2)
-            .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isTargeted ? tint(for: item).opacity(0.85) : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(isTargeted ? tint(for: item) : Color.clear, lineWidth: 2)
-            )
-            .shadow(color: isTargeted ? tint(for: item).opacity(0.45) : .clear, radius: 8, y: 2)
-            .scaleEffect(isTargeted ? 1.35 : 1)
-            .contentShape(Rectangle())
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isTargeted)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel(for: item))
@@ -125,6 +106,86 @@ struct NoteFolderBar: View {
         }
     }
 
+    @ViewBuilder
+    private func underlineTabLabel(for item: NoteFolderFilter, isSelected: Bool, isTargeted: Bool) -> some View {
+        let isNewButton = isEmptyFolderSlot(item)
+        VStack(spacing: 8) {
+            HStack(spacing: 5) {
+                if case .folder(let slot) = item, let color = folders.color(forSlot: slot) {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 7, height: 7)
+                } else if isNewButton {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                Text(label(for: item))
+                    .font(.system(size: 14, weight: (isSelected || isTargeted) ? .semibold : .regular))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isTargeted ? VoicelyTheme.accent : (isSelected ? VoicelyTheme.textPrimary : VoicelyTheme.textSecondary))
+            .padding(.horizontal, 2)
+            .padding(.top, 4)
+
+            Rectangle()
+                .fill((isSelected || isTargeted) ? (isTargeted ? tint(for: item) : VoicelyTheme.accent) : Color.clear)
+                .frame(height: 2)
+        }
+        .padding(.horizontal, isTargeted ? 6 : 0)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isTargeted ? tint(for: item).opacity(0.14) : Color.clear)
+        )
+        .scaleEffect(isTargeted ? 1.08 : 1)
+        .contentShape(Rectangle())
+        .animation(.spring(response: 0.22, dampingFraction: 0.75), value: isTargeted)
+    }
+
+    @ViewBuilder
+    private func capsuleTabLabel(for item: NoteFolderFilter, isSelected: Bool, isTargeted: Bool) -> some View {
+        let isNewButton = isEmptyFolderSlot(item)
+        let active = isSelected || isTargeted
+        let fillTint = isTargeted ? tint(for: item) : VoicelyTheme.accent
+
+        HStack(spacing: 5) {
+            if case .folder(let slot) = item, let color = folders.color(forSlot: slot) {
+                Circle()
+                    .fill(active ? VoicelyTheme.onColor : color)
+                    .frame(width: 7, height: 7)
+            } else if isNewButton {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            Text(label(for: item))
+                .font(.system(size: 13, weight: active ? .semibold : .medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(active ? VoicelyTheme.onColor : VoicelyTheme.textSecondary)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 7)
+        .background(
+            Capsule()
+                .fill(active ? fillTint : VoicelyTheme.surface)
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    active ? Color.clear : VoicelyTheme.border,
+                    style: StrokeStyle(lineWidth: 1, dash: isNewButton ? [3, 3] : [])
+                )
+        )
+        .scaleEffect(isTargeted ? 1.08 : 1)
+        .contentShape(Capsule())
+        .animation(.spring(response: 0.22, dampingFraction: 0.75), value: isTargeted)
+    }
+
+    private func isEmptyFolderSlot(_ item: NoteFolderFilter) -> Bool {
+        if case .folder(let slot) = item {
+            return folders.folder(forSlot: slot) == nil
+        }
+        return false
+    }
+
     private func drop(_ payloads: [String], intoSlot slot: Int) -> Bool {
         let moved = payloads.compactMap(NoteDragPayload.noteID(from:)).filter { onDropNote($0, slot) }
         guard !moved.isEmpty else { return false }
@@ -137,33 +198,6 @@ struct NoteFolderBar: View {
             targetedItem = item
         } else if targetedItem == item {
             targetedItem = nil
-        }
-    }
-
-    @ViewBuilder
-    private func icon(for item: NoteFolderFilter, isSelected: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-        switch item {
-        case .all, .unfiled:
-            Image(systemName: item == .all ? "tray.full.fill" : "tray")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(isSelected ? Color.white : VoicelyTheme.accent)
-                .frame(width: 34, height: 30)
-                .background(shape.fill(isSelected ? VoicelyTheme.accent : VoicelyTheme.surface))
-        case .folder(let slot):
-            if let color = folders.color(forSlot: slot) {
-                Image(systemName: "folder.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(isSelected ? Color.white : color)
-                    .frame(width: 34, height: 30)
-                    .background(shape.fill(isSelected ? color : color.opacity(0.16)))
-            } else {
-                Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 34, height: 30)
-                    .background(shape.strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-            }
         }
     }
 

@@ -140,16 +140,24 @@ struct RecordingTimerMenu: View, Equatable {
                     .lineLimit(1)
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Color.black)
-            .padding(.horizontal, 10)
-            .frame(height: 40)
-            .background(Capsule().fill(VoicelyTheme.accent.opacity(0.85)))
+            .foregroundStyle(VoicelyTheme.onColor)
+            .padding(.horizontal, 12)
+            .frame(height: 48)
+            .background(Capsule().fill(VoicelyTheme.accent))
         } else {
+            let size: CGFloat = isRecording ? 40 : 48
             Image(systemName: "timer")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(hasTimer(at: date) ? VoicelyTheme.accent : Color.primary)
-                .frame(width: 40, height: 40)
-                .background(Color.primary.opacity(0.06), in: Circle())
+                .font(.system(size: isRecording ? 15 : 17, weight: .semibold))
+                .foregroundStyle(hasTimer(at: date) ? VoicelyTheme.accent : VoicelyTheme.barText)
+                .frame(width: size, height: size)
+                .background(
+                    Circle()
+                        .fill(hasTimer(at: date) ? VoicelyTheme.accent.opacity(0.18) : Color.clear)
+                )
+                .overlay(
+                    Circle()
+                        .strokeBorder(hasTimer(at: date) ? VoicelyTheme.accent : VoicelyTheme.barLine, lineWidth: 1)
+                )
         }
     }
 
@@ -176,12 +184,12 @@ struct RecordingStopStatusRow: View {
             // timeline so a tap is never lost to a per-second rebuild.
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let isWarning = schedule.isInWarningWindow(at: context.date)
-                let tint: Color = isWarning ? .orange : .secondary
+                let tint: Color = isWarning ? VoicelyTheme.warningText : VoicelyTheme.barSecondary
                 HStack(spacing: 8) {
                     Image(systemName: "timer")
                         .foregroundStyle(tint)
                     Text(isWarning ? String(localized: "Stopping soon") : String(localized: "Stops at \(RecordingStopFormatting.clockTime(schedule.endDate))"))
-                        .foregroundStyle(isWarning ? Color.orange : Color.primary)
+                        .foregroundStyle(isWarning ? VoicelyTheme.warningText : VoicelyTheme.barText)
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     Text(RecordingStopFormatting.countdown(schedule.remaining(at: context.date)))
@@ -196,9 +204,10 @@ struct RecordingStopStatusRow: View {
             } label: {
                 Text("+\(RecordingStopFormatting.length(RecordingStopSchedule.quickExtension))")
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(VoicelyTheme.barText)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+                    .background(Capsule().fill(VoicelyTheme.barPauseFill))
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Extend \(RecordingStopFormatting.length(RecordingStopSchedule.quickExtension))")
@@ -211,7 +220,7 @@ struct RecordingStopStatusRow: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(schedule.isInWarningWindow(at: context.date)
-                          ? Color.orange.opacity(0.12) : Color.primary.opacity(0.04))
+                          ? VoicelyTheme.warningText.opacity(0.22) : VoicelyTheme.barPauseFill.opacity(0.7))
             }
         )
         .accessibilityElement(children: .contain)

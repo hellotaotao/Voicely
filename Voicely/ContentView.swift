@@ -49,6 +49,8 @@ struct ContentView: View {
     @State private var folderFilter: NoteFolderFilter = .all
     @State private var searchText = ""
     @AppStorage(Qwen3ASRDefaults.selectedLanguageKey) private var languageSetting = "auto"
+    @AppStorage(MainScreenStyle.storageKey) private var mainScreenStyle: MainScreenStyle = .cards
+    @ObservedObject private var serifLoader = SerifFontLoader.shared
     @State private var editingFolderSlot: FolderEditRequest?
     @State private var pendingFolderRemoval: FolderEditRequest?
 
@@ -321,22 +323,20 @@ struct ContentView: View {
     }
 
     private var compactPhoneNavigationView: some View {
-        NavigationStack(path: $compactNavigationPath) {
+        let _ = serifLoader.revision
+        return NavigationStack(path: $compactNavigationPath) {
             noteLibraryList(
                 usesSplitNavigationSelection: false,
                 opensDetailInCompactStack: true,
-                showsRecordingControls: false
+                showsRecordingControls: false,
+                showsCustomCompactHeader: true
             )
-            .navigationTitle("Voicely")
-            // With the sync status in the title's slot, iOS 26 draws no large
-            // title, only its empty band above the search field.
+            .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            // Pinned under the bar: iOS 26 otherwise puts the field at the
-            // bottom, under the recording bar.
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search recordings")
             .toolbar {
                 libraryToolbarContent
             }
+            .toolbarBackground(VoicelyTheme.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .navigationDestination(for: UUID.self) { noteID in
                 if let note = voiceNotes.first(where: { $0.id == noteID }) {
@@ -346,7 +346,7 @@ struct ContentView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) {
+        .overlay(alignment: .bottom) {
             // One recording bar, pinned to the stack so it floats over both the
             // list and any pushed detail. On the list it is always available
             // (idle → start). It only floats into a pushed detail while a
@@ -354,8 +354,10 @@ struct ContentView: View {
             // disappears, so a new recording can only be started from the list.
             if compactNavigationPath.isEmpty || audioService.isRecording {
                 recordingControlsBar()
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 28)
+                    .ignoresSafeArea(.container, edges: .bottom)
+                    .ignoresSafeArea(.keyboard)
             }
         }
         .sheet(isPresented: $showingSettings) {
@@ -467,25 +469,41 @@ struct ContentView: View {
     private func noteLibraryList(
         usesSplitNavigationSelection: Bool,
         opensDetailInCompactStack: Bool = false,
-        showsRecordingControls: Bool = true
+        showsRecordingControls: Bool = true,
+        showsCustomCompactHeader: Bool = false
     ) -> some View {
-        ZStack(alignment: .bottom) {
+        let horizontalMargin: CGFloat = showsCustomCompactHeader ? 20 : 12
+        let bottomMargin: CGFloat = showsCustomCompactHeader
+            ? compactRecordingOverlayInset
+            : (showsRecordingControls ? sidebarRecordingOverlayInset : 16)
+        return ZStack(alignment: .bottom) {
             ScrollViewReader { proxy in
                 noteList(
                     usesSplitNavigationSelection: usesSplitNavigationSelection,
-                    opensDetailInCompactStack: opensDetailInCompactStack
+                    opensDetailInCompactStack: opensDetailInCompactStack,
+                    horizontalMargin: horizontalMargin
                 )
                     .listStyle(.plain)
+                    .environment(\.defaultMinListRowHeight, 1)
                     .scrollContentBackground(.hidden)
                     .background(VoicelyTheme.groupedBackground)
-                    .contentMargins(.bottom, showsRecordingControls ? sidebarRecordingOverlayInset : 16, for: .scrollContent)
+                    .contentMargins(.bottom, bottomMargin, for: .scrollContent)
                     .refreshable {
                         await cloudManager.refreshSync()
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 0) {
-                            folderBar
-                            transcriptionQueueBar { noteID in
+                            if showsCustomCompactHeader {
+                                LibraryTitleHeader(style: mainScreenStyle)
+                                    .padding(.horizontal, 20)
+                                    .padding(.top, 2)
+                                    .padding(.bottom, 10)
+                                LibrarySearchBar(text: $searchText)
+                                    .padding(.horizontal, 20)
+                                    .padding(.bottom, 10)
+                            }
+                            folderBar(horizontalInset: horizontalMargin)
+                            transcriptionQueueBar(horizontalInset: horizontalMargin) { noteID in
                                 selectedNoteID = noteID
                                 if opensDetailInCompactStack {
                                     compactNavigationPath = [noteID]
@@ -493,13 +511,14 @@ struct ContentView: View {
                                 withAnimation { proxy.scrollTo(noteID, anchor: .center) }
                             }
                         }
+                        .background(VoicelyTheme.background)
                     }
             }
 
             if showsRecordingControls {
                 recordingControlsBar(isNarrow: libraryColumnIsNarrow)
-                    .padding(.horizontal, libraryColumnIsNarrow ? 8 : 14)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, libraryColumnIsNarrow ? 8 : 16)
+                    .padding(.bottom, 16)
                     .zIndex(1)
             }
         }
@@ -512,10 +531,12 @@ struct ContentView: View {
         // Preserve the identifiers on the recording controls and note rows.
     }
 
-    private var folderBar: some View {
+    private func folderBar(horizontalInset: CGFloat) -> some View {
         NoteFolderBar(
             folders: folders,
             filter: $folderFilter,
+            style: mainScreenStyle,
+            horizontalInset: horizontalInset,
             onDropNote: { noteID, slot in moveNote(noteID, toSlot: slot) },
             onEditSlot: { editingFolderSlot = FolderEditRequest(slot: $0) },
             onRemoveSlot: requestFolderRemoval(slot:)
@@ -543,7 +564,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func transcriptionQueueBar(onSelect: @escaping (UUID) -> Void) -> some View {
+    private func transcriptionQueueBar(horizontalInset: CGFloat, onSelect: @escaping (UUID) -> Void) -> some View {
         let active = activeTranscriptionNote
         let waiting = voiceNotes
             .compactMap { note in
@@ -571,8 +592,8 @@ struct ContentView: View {
                 waiting: waiting,
                 onSelect: onSelect
             )
-            .padding(.horizontal, 8)
-            .padding(.top, 4)
+            .padding(.horizontal, horizontalInset)
+            .padding(.top, 8)
             .padding(.bottom, 4)
             .background(VoicelyTheme.groupedBackground)
         }
@@ -597,13 +618,15 @@ struct ContentView: View {
     @ViewBuilder
     private func noteList(
         usesSplitNavigationSelection: Bool,
-        opensDetailInCompactStack: Bool
+        opensDetailInCompactStack: Bool,
+        horizontalMargin: CGFloat
     ) -> some View {
         if usesSplitNavigationSelection {
             List(selection: $selectedNoteID) {
                 noteListContent(
                     usesSplitNavigationSelection: true,
-                    opensDetailInCompactStack: false
+                    opensDetailInCompactStack: false,
+                    horizontalMargin: horizontalMargin
                 )
             }
             .accessibilityElement(children: .contain)
@@ -612,7 +635,8 @@ struct ContentView: View {
             List {
                 noteListContent(
                     usesSplitNavigationSelection: false,
-                    opensDetailInCompactStack: opensDetailInCompactStack
+                    opensDetailInCompactStack: opensDetailInCompactStack,
+                    horizontalMargin: horizontalMargin
                 )
             }
             .accessibilityElement(children: .contain)
@@ -623,7 +647,8 @@ struct ContentView: View {
     @ViewBuilder
     private func noteListContent(
         usesSplitNavigationSelection: Bool,
-        opensDetailInCompactStack: Bool
+        opensDetailInCompactStack: Bool,
+        horizontalMargin: CGFloat
     ) -> some View {
         if shouldShowSyncStatusBanner {
             Section {
@@ -638,63 +663,80 @@ struct ContentView: View {
                     }
                 )
                 .accessibilityIdentifier(AccessibilityIdentifiers.Library.syncStatusBanner)
-                .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 6, trailing: 12))
+                .listRowInsets(EdgeInsets(top: 8, leading: horizontalMargin, bottom: 6, trailing: horizontalMargin))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
             }
         }
 
-        Section {
-            let notes = visibleNotes
-            if voiceNotes.isEmpty {
+        let notes = visibleNotes
+        if voiceNotes.isEmpty {
+            Section {
                 EmptyLibraryCard()
                     .accessibilityIdentifier(AccessibilityIdentifiers.Library.emptyState)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 10, trailing: 12))
+                    .listRowInsets(EdgeInsets(top: 6, leading: horizontalMargin, bottom: 10, trailing: horizontalMargin))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-            } else if notes.isEmpty {
+            }
+        } else if notes.isEmpty {
+            Section {
                 EmptyFilterCard(isSearching: !searchText.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityIdentifier(AccessibilityIdentifiers.Library.emptyFilterState)
-                    .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 10, trailing: 12))
+                    .listRowInsets(EdgeInsets(top: 6, leading: horizontalMargin, bottom: 10, trailing: horizontalMargin))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
-            } else {
-                ForEach(notes) { note in
-                    noteRow(
-                        note: note,
-                        usesSplitNavigationSelection: usesSplitNavigationSelection,
-                        opensDetailInCompactStack: opensDetailInCompactStack
-                    )
-                        .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
+            }
+        } else {
+            let sections = NoteDateGrouping.sections(for: notes, style: mainScreenStyle)
+            ForEach(sections) { section in
+                Section {
+                    LibrarySectionHeader(title: section.bucket.title, style: mainScreenStyle)
+                        .listRowInsets(EdgeInsets(top: 0, leading: horizontalMargin, bottom: 0, trailing: horizontalMargin))
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
-                        .id(note.id)
-                        .draggable(NoteDragPayload.string(for: note.id)) {
-                            NoteDragPreview(title: note.displayTitle, timestamp: note.timestamp, duration: note.knownDuration)
-                        }
-                        .modifier(NoteDragSourceTracking(noteID: note.id, draggingNoteID: $draggingNoteID))
-                        .contextMenu {
-                            moveToFolderMenu(for: note)
 
-                            if transcriptionService.isLocallyTranscribing(note)
-                                || transcriptionService.isQueuedForLocalTranscription(note) {
-                                Button {
-                                    cancelTranscription(for: note)
-                                } label: {
-                                    Label("Cancel Transcription", systemImage: "xmark.circle")
+                    ForEach(Array(section.notes.enumerated()), id: \.element.id) { index, note in
+                        let rowInsets = mainScreenStyle == .cards
+                            ? EdgeInsets(top: 5, leading: horizontalMargin, bottom: 5, trailing: horizontalMargin)
+                            : EdgeInsets(top: 0, leading: horizontalMargin, bottom: 0, trailing: horizontalMargin)
+                        noteRow(
+                            note: note,
+                            isFirstInSection: index == 0,
+                            isLastInSection: index == section.notes.count - 1,
+                            usesSplitNavigationSelection: usesSplitNavigationSelection,
+                            opensDetailInCompactStack: opensDetailInCompactStack
+                        )
+                            .listRowInsets(rowInsets)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .id(note.id)
+                            .draggable(NoteDragPayload.string(for: note.id)) {
+                                NoteDragPreview(title: note.displayTitle, timestamp: note.timestamp, duration: note.knownDuration)
+                            }
+                            .modifier(NoteDragSourceTracking(noteID: note.id, draggingNoteID: $draggingNoteID))
+                            .contextMenu {
+                                moveToFolderMenu(for: note)
+
+                                if transcriptionService.isLocallyTranscribing(note)
+                                    || transcriptionService.isQueuedForLocalTranscription(note) {
+                                    Button {
+                                        cancelTranscription(for: note)
+                                    } label: {
+                                        Label("Cancel Transcription", systemImage: "xmark.circle")
+                                    }
                                 }
-                            }
 
-                            Button(role: .destructive) {
-                                deleteNote(note)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
+                                Button(role: .destructive) {
+                                    deleteNote(note)
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                                .disabled(recordingSession.isRecording(note))
                             }
-                            .disabled(recordingSession.isRecording(note))
-                        }
-                        .deleteDisabled(recordingSession.isRecording(note))
+                            .deleteDisabled(recordingSession.isRecording(note))
+                    }
+                    .onDelete { offsets in deleteNotes(offsets.map { section.notes[$0] }) }
                 }
-                .onDelete { offsets in deleteNotes(offsets.map { notes[$0] }) }
             }
         }
     }
@@ -719,6 +761,8 @@ struct ContentView: View {
 
     private func noteRow(
         note: VoiceNote,
+        isFirstInSection: Bool,
+        isLastInSection: Bool,
         usesSplitNavigationSelection: Bool,
         opensDetailInCompactStack: Bool
     ) -> some View {
@@ -730,6 +774,9 @@ struct ContentView: View {
             waitReason: transcriptionService.waitReason(for: note),
             localProgress: transcriptionService.localProgress(for: note),
             isRecordingPaused: isRecordingPaused(note),
+            style: mainScreenStyle,
+            isFirstInSection: isFirstInSection,
+            isLastInSection: isLastInSection,
             isSelected: selectedNoteID == note.id,
             isBeingDragged: draggingNoteID == note.id,
             // Inside a folder every row would show the same dot.
@@ -778,7 +825,8 @@ struct ContentView: View {
             isPreparingAudio: recordingSession.isPreparingAudio(note),
             activeTranscriptionTitle: activeTranscriptionNote?.displayTitle,
             sidebarIsHidden: splitColumnVisibility == .detailOnly,
-            searchQuery: NoteSearch.query(searchText)
+            searchQuery: NoteSearch.query(searchText),
+            recordingBottomClearance: usesSplitLayout ? 20 : compactRecordingOverlayInset
         )
         .environmentObject(transcriptionService)
     }
@@ -786,6 +834,10 @@ struct ContentView: View {
     private var sidebarRecordingOverlayInset: CGFloat {
         // The scheduled-stop row adds a line above the recording buttons.
         recordingSession.stopSchedule == nil ? 112 : 150
+    }
+
+    private var compactRecordingOverlayInset: CGFloat {
+        recordingSession.stopSchedule == nil ? 108 : 148
     }
 
     private func syncInitialSelection() {
@@ -1267,237 +1319,7 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Voice Note Row
-
-struct VoiceNoteRow: View {
-    // Plain values instead of observing TranscriptionService: high-frequency
-    // progress publishes then only re-render rows whose inputs changed.
-    let note: VoiceNote
-    let isLocallyTranscribing: Bool
-    let isRemoteTranscribing: Bool
-    let isPending: Bool
-    let waitReason: TranscriptionWaitReason?
-    let localProgress: Float
-    let isRecordingPaused: Bool
-    var isSelected = false
-    var isBeingDragged = false
-    var folderColor: Color? = nil
-    /// Trimmed; empty when the library is not being searched.
-    var searchQuery = ""
-
-    private var isAwaitingTranscription: Bool {
-        note.isAwaitingTranscription || (isPending && !isLocallyTranscribing && !isRemoteTranscribing)
-    }
-
-    private var hasVisibleTranscript: Bool {
-        !note.transcription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private var recordingPhase: RecordingNotePhase {
-        RecordingNotePhase(
-            isTranscribing: note.isTranscribing,
-            duration: note.duration,
-            hasVisibleTranscript: hasVisibleTranscript,
-            isOwnedByTranscriptionJob: isLocallyTranscribing || isAwaitingTranscription || isRemoteTranscribing
-        )
-    }
-
-    private var isLiveUpdatingTranscript: Bool { recordingPhase.isLiveUpdatingTranscript }
-
-    private var isRecordingInProgress: Bool { recordingPhase.isRecording }
-
-    private var isFinalizingTranscription: Bool { recordingPhase.isFinalizing }
-
-    private var previewText: String? {
-        let trimmed = note.displayTranscription.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { return trimmed }
-        if isLocallyTranscribing { return String(localized: "Transcribing…") }
-        if isRecordingPaused { return String(localized: "Recording paused. Resume when you are ready.") }
-        if isRecordingInProgress { return String(localized: "Recording… waiting for the first live transcript.") }
-        if isFinalizingTranscription { return "Finalizing transcription…" }
-        if isAwaitingTranscription { return waitReason?.summary ?? String(localized: "Queued for transcription.") }
-        if isRemoteTranscribing { return String(localized: "Transcribing on another device.") }
-        if note.transcriptionOutcome == .noSpeech { return String(localized: "No speech detected.") }
-        if note.transcriptionOutcome == .failed { return String(localized: "Couldn't transcribe. Open to try again.") }
-        return nil
-    }
-
-    /// Where the transcript matches the search, in place of its opening lines.
-    private var searchSnippet: AttributedString? {
-        guard !searchQuery.isEmpty else { return nil }
-        return NoteSearch.snippet(of: note.displayTranscription, matching: searchQuery)
-    }
-
-    private var titleText: Text {
-        let title = note.displayTitle
-        guard !searchQuery.isEmpty else { return Text(title) }
-        return Text(NoteSearch.highlighted(title, ranges: NoteSearch.ranges(of: searchQuery, in: title)))
-    }
-
-    private var statusBadge: PillBadge? {
-        if isLocallyTranscribing {
-            return PillBadge(text: String(localized: "Transcribing…"), systemImage: "waveform", variant: .accent)
-        } else if note.transcriptionState == .cancelled {
-            return PillBadge(text: String(localized: "Cancelled"), systemImage: "xmark.circle", variant: .neutral)
-        } else if isRecordingPaused {
-            return PillBadge(text: String(localized: "Paused"), systemImage: "pause.circle", variant: .warning)
-        } else if isLiveUpdatingTranscript {
-            return PillBadge(text: String(localized: "Live transcript"), systemImage: "waveform", variant: .accent)
-        } else if isRecordingInProgress {
-            return PillBadge(text: String(localized: "Recording"), systemImage: "record.circle", variant: .danger)
-        } else if isFinalizingTranscription {
-            return PillBadge(text: String(localized: "Finalizing"), systemImage: "waveform", variant: .accent)
-        } else if isAwaitingTranscription {
-            return waitBadge(fallback: String(localized: "Queued"))
-        } else if isRemoteTranscribing {
-            return PillBadge(text: String(localized: "Another device"), systemImage: "laptopcomputer.and.iphone", variant: .info)
-        } else if isPending {
-            return waitBadge(fallback: String(localized: "Transcription pending"))
-        } else if note.transcriptionOutcome == .noSpeech {
-            return PillBadge(text: String(localized: "No speech"), systemImage: "waveform.slash", variant: .neutral)
-        } else if note.transcriptionOutcome == .failed {
-            return PillBadge(text: String(localized: "Tap to retry"), systemImage: "arrow.clockwise", variant: .warning)
-        }
-        return nil
-    }
-
-    private func waitBadge(fallback: String) -> PillBadge {
-        PillBadge(
-            text: waitReason?.badgeText ?? fallback,
-            systemImage: waitReason?.badgeSystemImage ?? "clock.arrow.circlepath",
-            variant: .warning
-        )
-    }
-
-    private var durationText: String {
-        // Only shown when not recording (see body), so this is always the
-        // finished recording's total length.
-        note.knownDuration.map(formatDuration) ?? "—"
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(isSelected ? VoicelyTheme.accent : Color.clear)
-                .frame(width: 2.5)
-                .padding(.vertical, 10)
-
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if let folderColor {
-                        Circle()
-                            .fill(folderColor)
-                            .frame(width: 8, height: 8)
-                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                            .padding(.trailing, -2)
-                            .accessibilityHidden(true)
-                    }
-
-                    titleText
-                        .font(.callout.weight(.semibold))
-                        .foregroundStyle(isSelected ? VoicelyTheme.accent : .primary)
-                        .lineLimit(1)
-
-                    Spacer(minLength: 4)
-
-                    // While recording, leave this slot empty: the status badge
-                    // already says "Recording"/"Paused", and the row has no
-                    // access to the live elapsed time. The total duration
-                    // appears here once the recording finishes.
-                    if !isRecordingInProgress {
-                        HStack(spacing: 3) {
-                            Image(systemName: "waveform")
-                                .font(.caption2)
-                            Text(durationText)
-                                .font(.caption)
-                                .monospacedDigit()
-                        }
-                        .foregroundStyle(Color(UIColor.tertiaryLabel))
-                    }
-                }
-
-                // Fixed label colors rather than .secondary/.tertiary: an iPad sidebar
-                // turns hierarchical styles white on the selected row, which then
-                // vanishes against the row's light accent fill.
-                Text(note.timestamp, format: Date.FormatStyle(date: .abbreviated, time: .shortened))
-                    .font(.caption)
-                    .foregroundStyle(Color(UIColor.tertiaryLabel))
-
-                if let searchSnippet {
-                    Text(searchSnippet)
-                        .font(.footnote)
-                        .foregroundStyle(Color(UIColor.secondaryLabel))
-                        .lineLimit(2)
-                        .padding(.top, 2)
-                } else if let previewText {
-                    Text(previewText)
-                        .font(.footnote)
-                        .foregroundStyle(Color(UIColor.secondaryLabel))
-                        .lineLimit(2)
-                        .padding(.top, 2)
-                }
-
-                if isLocallyTranscribing {
-                    ProgressView(value: localProgress)
-                        .tint(.accentColor)
-                        .padding(.top, 4)
-                }
-
-                if let statusBadge {
-                    statusBadge
-                        .padding(.top, 2)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-        }
-        // A lifted row fades in place, like a gap the dragged card came out of.
-        .opacity(isBeingDragged ? 0.4 : 1)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(rowBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(rowBorderColor, lineWidth: 1)
-        )
-        .overlay {
-            // Marks the row a drag lifted, so it stays clear which note is moving.
-            // Neutral grey keeps it apart from the accent used for selection.
-            if isBeingDragged {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-            }
-        }
-        .shadow(color: Color.black.opacity(isSelected ? 0.07 : 0.035), radius: isSelected ? 8 : 4, x: 0, y: 2)
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .animation(.easeOut(duration: 0.12), value: isSelected)
-        .animation(.easeOut(duration: 0.15), value: isBeingDragged)
-    }
-
-    private var rowBorderColor: Color {
-        isSelected ? VoicelyTheme.accent.opacity(0.32) : Color.primary.opacity(0.075)
-    }
-
-    private var rowBackground: some View {
-        Group {
-            if isSelected {
-                VoicelyTheme.accent.opacity(0.12)
-            } else {
-                VoicelyTheme.surface.opacity(0.72)
-            }
-        }
-    }
-
-    private func formatDuration(_ duration: TimeInterval) -> String {
-        let total = Int(duration.rounded())
-        let minutes = total / 60
-        let seconds = total % 60
-        if minutes > 0 {
-            return String(localized: "\(minutes)m \(seconds)s")
-        }
-        return String(localized: "\(seconds)s")
-    }
-}
+// MARK: - Voice Note Row (moved to NoteRowViews.swift)
 
 // MARK: - Recording Controls
 
@@ -1583,7 +1405,7 @@ struct RecordingControls: View {
         .padding(8)
         .background(recordingControlBackground)
         .overlay(recordingControlBorder)
-        .shadow(color: Color.black.opacity(0.28), radius: 22, x: 0, y: 12)
+        .shadow(color: Color.black.opacity(0.24), radius: 18, x: 0, y: 10)
         .animation(.spring(response: 0.25, dampingFraction: 0.85), value: controlPhase)
         .animation(.spring(response: 0.25, dampingFraction: 0.85), value: audioService.isPaused)
         .onAppear {
@@ -1611,39 +1433,13 @@ struct RecordingControls: View {
     }
 
     private var recordingControlBackground: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(.ultraThinMaterial)
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(VoicelyTheme.surface.opacity(0.58))
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.22),
-                            Color.white.opacity(0.06),
-                            Color.clear
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-        }
+        RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .fill(VoicelyTheme.barBackground)
     }
 
     private var recordingControlBorder: some View {
-        RoundedRectangle(cornerRadius: 26, style: .continuous)
-            .strokeBorder(
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(0.34),
-                        Color.primary.opacity(0.10)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                ),
-                lineWidth: 1
-            )
+        RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .strokeBorder(VoicelyTheme.barBorder, lineWidth: 1)
     }
 
     /// The Speech Language setting, which this menu and Settings both change.
@@ -1680,35 +1476,28 @@ struct RecordingControls: View {
                     onManageModels()
                 }
             } label: {
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                HStack(spacing: 8) {
+                    Circle()
                         .fill(statusTint)
                         .frame(width: 8, height: 8)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Language")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 11))
+                            .foregroundStyle(VoicelyTheme.barSecondary)
                         Text(SpeechLanguageCopy.shortName(for: nextRecordingLanguageKey))
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.primary)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(VoicelyTheme.barText)
                             .lineLimit(1)
                     }
-                    Spacer(minLength: 6)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(VoicelyTheme.barSecondary)
                 }
                 .padding(.horizontal, pillPadding)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(VoicelyTheme.surface.opacity(0.68))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                )
+                .frame(height: 48)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -1733,32 +1522,29 @@ struct RecordingControls: View {
             HStack(spacing: 10) {
                 ProgressView()
                     .controlSize(.small)
+                    .tint(VoicelyTheme.barText)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Starting recording")
                         .font(.footnote.weight(.semibold))
+                        .foregroundStyle(VoicelyTheme.barText)
                     Text("Preparing microphone…")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(VoicelyTheme.barSecondary)
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, pillPadding)
-            .padding(.vertical, 10)
+            .frame(height: 48)
             .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(VoicelyTheme.accent.opacity(0.12))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(VoicelyTheme.accent.opacity(0.22), lineWidth: 1)
-            )
 
-            Image(systemName: "mic.fill")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Color.black.opacity(0.55))
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(VoicelyTheme.accent.opacity(0.45)))
+            Capsule()
+                .fill(VoicelyTheme.barPill.opacity(0.45))
+                .frame(width: 84, height: 52)
+                .overlay {
+                    Image(systemName: "mic.fill")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(VoicelyTheme.barPillText.opacity(0.65))
+                }
         }
         .accessibilityLabel("Starting recording")
     }
@@ -1786,14 +1572,14 @@ struct RecordingControls: View {
     private func silentInputRow(_ notice: String) -> some View {
         Label(notice, systemImage: "mic.slash.fill")
             .font(.caption.weight(.medium))
-            .foregroundStyle(.orange)
+            .foregroundStyle(VoicelyTheme.warningText)
             .lineLimit(1)
             .truncationMode(.middle)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.orange.opacity(0.12))
+                    .fill(VoicelyTheme.warningText.opacity(0.18))
             )
             .transition(.opacity)
             .accessibilityIdentifier(AccessibilityIdentifiers.Library.silentInputNotice)
@@ -1802,14 +1588,14 @@ struct RecordingControls: View {
     private func microphoneSwitchRow(_ notice: String) -> some View {
         Label(notice, systemImage: "mic.fill")
             .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(VoicelyTheme.barText)
             .lineLimit(1)
             .truncationMode(.middle)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
+                    .fill(VoicelyTheme.barPauseFill.opacity(0.7))
             )
             .transition(.opacity)
     }
@@ -1824,7 +1610,7 @@ struct RecordingControls: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(.orange)
+            .foregroundStyle(VoicelyTheme.warningText)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Speech language: \(SpeechLanguageCopy.name(for: "english"))")
 
@@ -1835,13 +1621,14 @@ struct RecordingControls: View {
             } label: {
                 Text("Other languages? Switch")
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(VoicelyTheme.barText)
                     .lineLimit(1)
                     // German and French need about 40 pt more than a
                     // 6.1-inch iPhone gives this row; shrink before truncating.
                     .minimumScaleFactor(0.8)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+                    .background(Capsule().fill(VoicelyTheme.barPauseFill))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier(AccessibilityIdentifiers.Library.switchToAutoDetectButton)
@@ -1851,54 +1638,44 @@ struct RecordingControls: View {
         .frame(height: 30)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.orange.opacity(0.12))
+                .fill(VoicelyTheme.barPauseFill.opacity(0.7))
         )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityIdentifiers.Library.recordingLanguageStatus)
     }
 
     private var recordingButtonsRow: some View {
-        HStack(spacing: itemSpacing) {
-            HStack(spacing: itemSpacing) {
-                Circle()
-                    .fill(recordingTint)
-                    .frame(width: 8, height: 8)
-                    .opacity(audioService.isPaused ? 0.65 : 1.0)
+        HStack(spacing: isNarrow ? 6 : 8) {
+            HStack(spacing: 8) {
+                PulsingRecordDot(isPaused: audioService.isPaused, size: 9)
 
                 AudioWaveformView(
                     isAnimating: audioService.isRecording && !audioService.isPaused,
-                    audioService: audioService
+                    audioService: audioService,
+                    barColor: VoicelyTheme.waveform
                 )
-                .frame(height: 28)
+                .frame(height: 26)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 RecordingClockReader(clock: audioService.clock) { elapsed in
                     Text(formatDuration(elapsed))
-                        .font(.footnote.weight(.semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(recordingTint)
+                        .foregroundStyle(VoicelyTheme.barText)
                         // The waveform gives up width first; the clock never wraps.
                         .fixedSize()
                 }
             }
-            .padding(.horizontal, pillPadding)
-            .padding(.vertical, 9)
+            .padding(.leading, isNarrow ? 6 : 10)
+            .padding(.trailing, 4)
             .frame(maxWidth: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(recordingTint.opacity(0.10))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(recordingTint.opacity(0.22), lineWidth: 1)
-            )
 
             Button(action: { session.togglePauseResume() }) {
                 Image(systemName: audioService.isPaused ? "play.fill" : "pause.fill")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 40, height: 40)
-                    .background(Color.primary.opacity(0.06), in: Circle())
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(VoicelyTheme.barText)
+                    .frame(width: 48, height: 48)
+                    .background(VoicelyTheme.barPauseFill, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(audioService.isPaused ? "Resume" : "Pause")
@@ -1916,15 +1693,28 @@ struct RecordingControls: View {
         // spot, and a user who turned the microphone off is told where to turn it on.
         let microphoneOff = audioService.microphonePermission == .denied
         return Button(action: { session.startRecording() }) {
-            Image(systemName: microphoneOff ? "mic.slash.fill" : "mic.fill")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Color.black)
-                .frame(width: 44, height: 44)
-                .background(
-                    Circle().fill(microphoneOff ? Color.gray : VoicelyTheme.accent)
-                )
-                .shadow(color: microphoneOff ? .clear : VoicelyTheme.accent.opacity(0.35), radius: 12, y: 4)
-                .accessibilityIdentifier(AccessibilityIdentifiers.Library.recordButton)
+            HStack(spacing: 8) {
+                if microphoneOff {
+                    Image(systemName: "mic.slash.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(VoicelyTheme.barPillText.opacity(0.75))
+                } else {
+                    Circle()
+                        .fill(VoicelyTheme.record)
+                        .frame(width: 10, height: 10)
+                }
+                Text("Record")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(VoicelyTheme.barPillText)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, isNarrow ? 12 : 18)
+            .frame(height: 52)
+            .background(
+                Capsule()
+                    .fill(microphoneOff ? VoicelyTheme.barSecondary.opacity(0.6) : VoicelyTheme.barPill)
+            )
+            .accessibilityIdentifier(AccessibilityIdentifiers.Library.recordButton)
         }
         .buttonStyle(.plain)
         .disabled(session.isStartingRecording)
@@ -1936,16 +1726,16 @@ struct RecordingControls: View {
 
     private var stopButton: some View {
         Button(action: { session.stopRecording() }) {
-            Image(systemName: "stop.fill")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(Color.red))
-                .shadow(color: Color.red.opacity(0.35), radius: 12, y: 4)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.white)
+                .frame(width: 16, height: 16)
+                .frame(width: 52, height: 52)
+                .background(Circle().fill(VoicelyTheme.record))
         }
         .buttonStyle(.plain)
         .disabled(!canStopRecording)
         .opacity(canStopRecording ? 1 : 0.55)
+        .accessibilityLabel("Stop Recording")
         .accessibilityIdentifier(AccessibilityIdentifiers.Library.stopRecordingButton)
     }
 
@@ -1981,6 +1771,8 @@ struct VoiceNoteDetailView: View {
     var sidebarIsHidden = false
     /// The library search, trimmed; its matches are marked in the transcript.
     var searchQuery = ""
+    var recordingBottomClearance: CGFloat = 108
+    @AppStorage(MainScreenStyle.storageKey) private var mainScreenStyle: MainScreenStyle = .cards
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject var transcriptionService: TranscriptionService
     @State private var speakerPresentation: SpeakerTranscriptPresentation?
@@ -2557,7 +2349,7 @@ struct VoiceNoteDetailView: View {
         Button(action: { isChoosingTrim ? endChoosingTrim() : beginChoosingTrim() }) {
             Image(systemName: "scissors")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(isChoosingTrim ? Color.black : .secondary)
+                .foregroundStyle(isChoosingTrim ? VoicelyTheme.onColor : .secondary)
                 .frame(minWidth: 34)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 4)
@@ -2617,7 +2409,24 @@ struct VoiceNoteDetailView: View {
         }
     }
 
-    private var detailPage: some View {
+    @ViewBuilder
+    private var detailBodyContent: some View {
+        if isRecordingInProgress && !isEditing {
+            ActiveRecordingView(
+                note: note,
+                audioService: audioService,
+                languageKey: Qwen3ASRDefaults.languageKey(
+                    transcriptionService.fixedLanguage(for: note.id)?.key ?? transcriptionService.languageSettingKey()
+                ),
+                style: mainScreenStyle,
+                bottomClearance: recordingBottomClearance
+            )
+        } else {
+            finishedDetailScrollView
+        }
+    }
+
+    private var finishedDetailScrollView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 headerBlock
@@ -2667,6 +2476,10 @@ struct VoiceNoteDetailView: View {
                 .padding(.bottom, 12)
             }
         }
+    }
+
+    private var detailPage: some View {
+        detailBodyContent
         .background(VoicelyTheme.groupedBackground)
         .accessibilityIdentifier(AccessibilityIdentifiers.Detail.screen)
         .navigationBarTitleDisplayMode(.inline)
@@ -2921,7 +2734,7 @@ struct VoiceNoteDetailView: View {
             } else if isRecordingPaused {
                 PillBadge(text: String(localized: "Paused"), systemImage: "pause.circle", variant: .warning)
             } else if isLiveUpdatingTranscript {
-                PillBadge(text: String(localized: "Live transcript"), systemImage: "waveform", variant: .accent)
+                PillBadge(text: String(localized: "Recording"), systemImage: "waveform", variant: .accent)
             } else if isRecordingInProgress {
                 PillBadge(text: String(localized: "Recording"), systemImage: "record.circle", variant: .danger)
             } else if isFinalizingTranscription {
@@ -3109,7 +2922,7 @@ struct VoiceNoteDetailView: View {
         Button(action: { audioPlayer.togglePlayPause() }) {
             Image(systemName: audioPlayer.isPlaying ? "pause.fill" : "play.fill")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(VoicelyTheme.onColor)
                 .frame(width: 48, height: 48)
                 .background(Circle().fill(VoicelyTheme.accent))
                 .shadow(color: VoicelyTheme.accent.opacity(0.35), radius: 10, y: 4)
@@ -3462,7 +3275,7 @@ struct VoiceNoteDetailView: View {
                     Text("Recording…")
                         .font(.subheadline.weight(.medium))
                 }
-                Text("Waiting for the first live transcript segment. Keep speaking; text will appear here as soon as a segment finishes.")
+                Text("Transcribing what was just said… Keep speaking; text will appear here as segments finish.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -3478,7 +3291,7 @@ struct VoiceNoteDetailView: View {
                     .foregroundStyle(.secondary)
             }
         } else if isAwaitingTranscription {
-            queuedTranscriptionSection(fallback: Text("This note is waiting in the transcription queue and will switch to live progress once the local task starts."))
+            queuedTranscriptionSection(fallback: Text("This note is waiting in the transcription queue and will show progress once this device starts transcribing it."))
         } else if isRemoteTranscribing {
             VStack(alignment: .leading, spacing: 10) {
                 PillBadge(text: String(localized: "Transcribing on another device"), systemImage: "laptopcomputer.and.iphone", variant: .info)
@@ -3512,7 +3325,7 @@ struct VoiceNoteDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(VoicelyTheme.accent)
-                .foregroundStyle(Color.black)
+                .foregroundStyle(VoicelyTheme.onColor)
                 .accessibilityIdentifier(AccessibilityIdentifiers.Detail.transcribeNowButton)
             }
         } else if !hasVisibleTranscript {
@@ -3569,7 +3382,7 @@ struct VoiceNoteDetailView: View {
                 } else {
                     ProgressView().controlSize(.small)
                 }
-                Text(isRecordingPaused ? "Recording paused" : "Recording — transcript updates live")
+                Text(isRecordingPaused ? "Recording paused" : "Recording — transcribing as you speak")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
             }
@@ -3773,7 +3586,7 @@ struct VoiceNoteDetailView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(VoicelyTheme.accent)
-                .foregroundStyle(Color.black)
+                .foregroundStyle(VoicelyTheme.onColor)
                 .accessibilityIdentifier(AccessibilityIdentifiers.Detail.transcribeNowButton)
             }
         }
@@ -4006,6 +3819,7 @@ struct AudioWaveformView: View {
     // Not @ObservedObject: the level is pulled from the audio-thread lock at
     // the TimelineView cadence, so service publishes don't re-render this view.
     let audioService: AudioRecordingService
+    var barColor: Color = VoicelyTheme.waveform
     @State private var waveHeights: [CGFloat] = Array(repeating: 0.2, count: 22)
     @State private var smoothedLevel: Float = 0
 
@@ -4037,7 +3851,7 @@ struct AudioWaveformView: View {
             HStack(alignment: .center, spacing: Self.barSpacing) {
                 ForEach((waveHeights.count - shown)..<waveHeights.count, id: \.self) { index in
                     RoundedRectangle(cornerRadius: 1, style: .continuous)
-                        .fill(Color.red.opacity(0.72))
+                        .fill(barColor)
                         .frame(width: Self.barWidth)
                         .scaleEffect(y: waveHeights[index], anchor: .center)
                 }

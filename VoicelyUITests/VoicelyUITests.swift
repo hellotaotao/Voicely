@@ -308,11 +308,11 @@ final class VoicelyUITests: XCTestCase {
         let row = app.element(id: ID.noteRow)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertTrue(row.staticTexts["Finalizing"].exists)
-        XCTAssertFalse(row.staticTexts["Live transcript"].exists)
+        XCTAssertFalse(row.staticTexts["Recording"].exists)
         row.tap()
         XCTAssertTrue(app.element(id: ID.noteDetailScreen).waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Finalizing transcription…"].exists)
-        XCTAssertFalse(app.staticTexts["Recording — transcript updates live"].exists)
+        XCTAssertFalse(app.staticTexts["Recording — transcribing as you speak"].exists)
         XCTAssertFalse(app.buttons["CancelTranscriptionButton"].exists)
         XCTAssertFalse(app.buttons[ID.retranscribeButton].exists)
         XCTAssertEqual(app.staticTexts[ID.transcriptionBody].label, transcript)
@@ -325,7 +325,7 @@ final class VoicelyUITests: XCTestCase {
             seedNoteTranscription: transcript, seedExpiredLiveRecording: true)
         let row = app.element(id: ID.noteRow)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        let badge = transcript == nil ? "Recording" : "Live transcript"
+        let badge = "Recording"
         XCTAssertTrue(row.staticTexts[badge].exists)
         XCTAssertFalse(row.staticTexts["Queued"].exists)
         XCTAssertFalse(row.staticTexts["—"].exists)
@@ -337,9 +337,9 @@ final class VoicelyUITests: XCTestCase {
         XCTAssertFalse(app.buttons[ID.transcribeNowButton].exists)
         if let transcript {
             XCTAssertEqual(app.staticTexts[ID.transcriptionBody].label, transcript)
-            XCTAssertTrue(app.staticTexts["Recording — transcript updates live"].exists)
+            XCTAssertTrue(app.staticTexts["Recording"].exists)
         } else {
-            XCTAssertTrue(app.staticTexts["Recording…"].exists)
+            XCTAssertTrue(app.staticTexts["Recording"].exists)
         }
         attachScreenshot(named: "Expired Live Recording Detail", app: app)
     }

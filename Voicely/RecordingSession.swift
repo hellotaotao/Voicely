@@ -610,7 +610,7 @@ final class RecordingSession: ObservableObject {
             note.completeTranscription()
             note.transcriptionOutcome = .failed
             note.markTranscriptionFailure(
-                String(localized: "Finalizing was interrupted before it finished. The text below stops where the recording was transcribed live — re-transcribe to fill in the rest.")
+                String(localized: "Finalizing was interrupted before it finished. The text below stops where the recording was transcribed while recording — re-transcribe to fill in the rest.")
             )
             note.clearTransientTranscriptionFlags()
             try? note.modelContext?.save()
@@ -686,7 +686,7 @@ final class RecordingSession: ObservableObject {
             } else {
                 debugLog("⚠️ [RecordingSession] No audio left for interrupted recording \(note.audioFilePath)")
                 let liveText = note.transcription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? "" : " The text below is what was transcribed live."
+                    ? "" : String(localized: " The text below is what was transcribed while recording.")
                 note.completeTranscription()
                 note.transcriptionOutcome = .failed
                 note.markTranscriptionFailure(String(localized: "Recording was interrupted before it was saved.\(liveText)"))

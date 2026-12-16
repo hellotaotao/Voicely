@@ -10,6 +10,10 @@
 ## Development Target: Mac First
 Develop and verify on the Mac (Catalyst) build by default. Build, run unit tests, and check changes in the running Mac app; do not run the iOS Simulator or ask for an iPhone to be connected during day-to-day work. iPhone compatibility and performance (CoreML path, background/lock-screen behavior, memory) get dedicated testing shortly before a release. Record iPhone-specific concerns in `docs/stable-roadmap.md` instead of treating them as blockers for the current change.
 
+## Branching
+
+Work directly on `main` only: no other branches and no pull requests. Commit and push straight to `main`.
+
 ## Build, Test, and Development Commands
 - `open Voicely.xcodeproj` opens the project in Xcode.
 - `xcodebuild -scheme Voicely -configuration Debug -destination 'platform=macOS,variant=Mac Catalyst' build` builds for Mac (the default development target).

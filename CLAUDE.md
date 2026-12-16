@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Develop and verify on the Mac (Catalyst) build by default. Build, run unit tests, and check changes in the running Mac app; do not run the iOS Simulator or ask for an iPhone to be connected during day-to-day work. iPhone compatibility and performance (CoreML path, background/lock-screen behavior, memory) get dedicated testing shortly before a release. Record iPhone-specific concerns in `docs/stable-roadmap.md` instead of treating them as blockers for the current change.
 
+## Branching
+
+Work directly on `main` only: no other branches and no pull requests. Commit and push straight to `main`.
+
 ## Build & Test Commands
 
 The speech model ships inside the app. Run `scripts/fetch-speech-models.sh` once per machine: it puts the pinned models in `Models/` (not in git), and the "Embed Speech Model" build phase copies the MLX weights into the Mac app and the CoreML models into the iPhone/iPad app as `SpeechModel/`. Builds fail with a pointer to the script when `Models/` is missing.

@@ -20,7 +20,7 @@ struct VoiceNoteRow: View {
     var isLastInSection = true
     var isSelected = false
     var isBeingDragged = false
-    var folderColor: Color? = nil
+    var folderName: String? = nil
     /// Trimmed; empty when the library is not being searched.
     var searchQuery = ""
 
@@ -68,13 +68,16 @@ struct VoiceNoteRow: View {
 
     private var durationText: String? {
         guard !isRecordingInProgress else { return nil }
-        return note.knownDuration.map(formatDuration)
+        return note.knownDuration.map(NoteRowDuration.display)
     }
 
     private var timestampString: String {
         let calendar = Calendar.current
         if calendar.isDateInToday(note.timestamp) || calendar.isDateInYesterday(note.timestamp) {
             return note.timestamp.formatted(Date.FormatStyle(date: .omitted, time: .shortened))
+        }
+        if NoteDateGrouping.bucket(for: note.timestamp, style: style, calendar: calendar) == .thisWeek {
+            return note.timestamp.formatted(.dateTime.weekday(.abbreviated).hour().minute())
         }
         if calendar.isDate(note.timestamp, equalTo: Date(), toGranularity: .year) {
             return note.timestamp.formatted(.dateTime.month(.abbreviated).day().hour().minute())
@@ -138,14 +141,6 @@ struct VoiceNoteRow: View {
         let summary = speakerSummary
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if let folderColor {
-                    Circle()
-                        .fill(folderColor)
-                        .frame(width: 8, height: 8)
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                        .accessibilityHidden(true)
-                }
-
                 titleText
                     .font(VoicelyTypography.rowTitle(style: .cards))
                     .foregroundStyle(isSelected ? VoicelyTheme.accent : VoicelyTheme.textPrimary)
@@ -164,21 +159,16 @@ struct VoiceNoteRow: View {
             cardMetadataLine(speakerCount: summary.speakers.count)
 
             if isLocallyTranscribing {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(VoicelyTheme.track)
-                        Capsule()
-                            .fill(VoicelyTheme.accent)
-                            .frame(width: max(4, geo.size.width * CGFloat(max(0, min(1, localProgress)))))
-                    }
+                cardTranscriptionProgress
+                if searchSnippet != nil {
+                    cardExcerptLine(summary: summary)
                 }
-                .frame(height: 4)
-            } else if !summary.speakers.isEmpty {
-                SpeakerShareBar(speakers: summary.speakers, height: 4)
+            } else {
+                if !summary.speakers.isEmpty {
+                    SpeakerShareBar(speakers: summary.speakers, height: 4)
+                }
+                cardExcerptLine(summary: summary)
             }
-
-            cardExcerptLine(summary: summary)
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
@@ -203,28 +193,55 @@ struct VoiceNoteRow: View {
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    private var cardTranscriptionProgress: some View {
+        HStack(spacing: 10) {
+            GeometryReader { geo in
+                Capsule()
+                    .fill(VoicelyTheme.track)
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(VoicelyTheme.accent)
+                            .frame(width: geo.size.width * CGFloat(progressPercent) / 100)
+                    }
+            }
+            .frame(height: 4)
+            .accessibilityHidden(true)
+
+            Text("Transcribing \(progressPercent)%")
+                .font(.system(size: 12, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(VoicelyTheme.accent)
+                .lineLimit(1)
+        }
+    }
+
+    private func folderMetadata(_ fontSize: CGFloat) -> some View {
+        Group {
+            if let folderName {
+                Text(verbatim: "·")
+                Text(folderName)
+            }
+        }
+        .font(.system(size: fontSize))
+        .foregroundStyle(VoicelyTheme.textSecondary)
+    }
+
     @ViewBuilder
     private func cardMetadataLine(speakerCount: Int) -> some View {
         HStack(spacing: 6) {
             if isLocallyTranscribing {
-                Text("Transcribing \(progressPercent)%")
-                    .font(.system(size: 12, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(VoicelyTheme.accent)
-                Text(verbatim: "·")
-                    .foregroundStyle(VoicelyTheme.textSecondary)
                 Text(timestampString)
                     .font(.system(size: 12))
                     .foregroundStyle(VoicelyTheme.textSecondary)
+                folderMetadata(12)
             } else if isAwaitingTranscription || isPending {
-                Text(queuedMetaLabel)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(VoicelyTheme.warningText)
-                Text(verbatim: "·")
-                    .foregroundStyle(VoicelyTheme.textSecondary)
-                Text(timestampString)
-                    .font(.system(size: 12))
-                    .foregroundStyle(VoicelyTheme.textSecondary)
+                Group {
+                    Text(timestampString)
+                    Text(verbatim: "·")
+                    Text(queuedMetaLabel)
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(VoicelyTheme.textSecondary)
             } else if isRecordingPaused {
                 Text("Paused")
                     .font(.system(size: 12, weight: .medium))
@@ -287,6 +304,7 @@ struct VoiceNoteRow: View {
                         .font(.system(size: 12))
                         .foregroundStyle(VoicelyTheme.textSecondary)
                 }
+                folderMetadata(12)
             }
         }
         .lineLimit(1)
@@ -302,10 +320,10 @@ struct VoiceNoteRow: View {
         } else if isAwaitingTranscription || isPending {
             Text(queuedExcerptLabel)
                 .font(.system(size: 14))
-                .foregroundStyle(VoicelyTheme.textSecondary)
+                .foregroundStyle(VoicelyTheme.warningText)
                 .lineLimit(1)
         } else if let speaker = summary.firstExcerptSpeaker, let excerpt = summary.firstExcerptText {
-            (Text(verbatim: "\(speaker.name): ")
+            (Text(verbatim: "\(speaker.name) ")
                 .foregroundColor(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
                 .fontWeight(.medium)
              + Text(verbatim: excerpt)
@@ -338,14 +356,6 @@ struct VoiceNoteRow: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let folderColor {
-                        Circle()
-                            .fill(folderColor)
-                            .frame(width: 7, height: 7)
-                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3.5 }
-                            .accessibilityHidden(true)
-                    }
-
                     titleText
                         .font(VoicelyTypography.rowTitle(style: .list))
                         .foregroundStyle(isSelected ? VoicelyTheme.accent : VoicelyTheme.textPrimary)
@@ -405,7 +415,7 @@ struct VoiceNoteRow: View {
                 Text(verbatim: "\(progressPercent)")
                     .font(.system(size: 11, weight: .bold))
                     .monospacedDigit()
-                    .foregroundStyle(VoicelyTheme.textPrimary)
+                    .foregroundStyle(VoicelyTheme.accent)
             }
             .frame(width: 36, height: 36)
         } else if isAwaitingTranscription || isPending {
@@ -447,28 +457,21 @@ struct VoiceNoteRow: View {
                 .font(.system(size: 13))
                 .foregroundStyle(VoicelyTheme.textSecondary)
                 .lineLimit(1)
-        } else if isLocallyTranscribing {
+        } else if isLocallyTranscribing || isAwaitingTranscription || isPending {
             HStack(spacing: 4) {
-                Text("Transcribing \(progressPercent)%")
-                    .foregroundStyle(VoicelyTheme.accent)
-                    .fontWeight(.medium)
-                    .monospacedDigit()
-                Text(verbatim: "·")
-                    .foregroundStyle(VoicelyTheme.textSecondary)
                 Text(timestampString)
                     .foregroundStyle(VoicelyTheme.textSecondary)
-            }
-            .font(.system(size: 13))
-            .lineLimit(1)
-        } else if isAwaitingTranscription || isPending {
-            HStack(spacing: 4) {
-                Text(queuedMetaLabel)
-                    .foregroundStyle(VoicelyTheme.warningText)
-                    .fontWeight(.medium)
                 Text(verbatim: "·")
                     .foregroundStyle(VoicelyTheme.textSecondary)
-                Text(timestampString)
-                    .foregroundStyle(VoicelyTheme.textSecondary)
+                if isLocallyTranscribing {
+                    Text("Transcribing")
+                        .foregroundStyle(VoicelyTheme.accent)
+                        .fontWeight(.medium)
+                } else {
+                    Text(queuedMetaLabel)
+                        .foregroundStyle(VoicelyTheme.warningText)
+                        .fontWeight(.medium)
+                }
             }
             .font(.system(size: 13))
             .lineLimit(1)
@@ -502,7 +505,9 @@ struct VoiceNoteRow: View {
                 if !summary.speakers.isEmpty {
                     Text(verbatim: "·")
                         .foregroundStyle(VoicelyTheme.textSecondary)
-                    Text(speakerCountText(summary.speakers.count))
+                    Text(summary.speakers.count <= 3
+                         ? summary.speakers.map(\.name).joined(separator: " ")
+                         : speakerCountText(summary.speakers.count))
                         .foregroundStyle(VoicelyTheme.textSecondary)
                 } else if note.transcriptionOutcome == .failed {
                     Text(verbatim: "·")
@@ -515,6 +520,7 @@ struct VoiceNoteRow: View {
                     Text("No speech")
                         .foregroundStyle(VoicelyTheme.textSecondary)
                 }
+                folderMetadata(13)
             }
             .font(.system(size: 13))
             .lineLimit(1)
@@ -525,14 +531,15 @@ struct VoiceNoteRow: View {
         count == 1 ? String(localized: "1 speaker") : String(localized: "\(count) speakers")
     }
 
-    private func formatDuration(_ duration: TimeInterval) -> String {
-        let total = Int(duration.rounded())
-        let minutes = total / 60
-        let seconds = total % 60
-        if minutes > 0 {
-            return String(localized: "\(minutes)m \(seconds)s")
+}
+
+enum NoteRowDuration {
+    static func display(_ duration: TimeInterval) -> String {
+        let seconds = Int(duration.rounded())
+        if seconds >= 3600 {
+            return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
         }
-        return String(localized: "\(seconds)s")
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }
 

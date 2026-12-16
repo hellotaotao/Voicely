@@ -155,6 +155,40 @@ final class VoicelyUITests: XCTestCase {
     }
 
     @MainActor
+    func testSwitchingMainScreenStyleKeepsTheSameNoteAndTranscript() throws {
+        let title = "Appearance regression sample"
+        let transcript = "The transcript stays the same after switching styles."
+        let app = launchApp(seedNoteTitle: title, seedNoteDuration: 2538, seedNoteTranscription: transcript)
+
+        for (style, label) in [("MainScreenStyleList", "List"), ("MainScreenStyleCards", "Cards (Default)")] {
+            app.buttons[ID.settingsButton].firstMatch.tap()
+            XCTAssertTrue(app.element(id: ID.settingsScreen).waitForExistence(timeout: 5))
+
+            let option = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", style, label)).firstMatch
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.83))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.54))
+            for _ in 0..<5 {
+                if option.exists && option.isHittable { break }
+                start.press(forDuration: 0.02, thenDragTo: end)
+            }
+            XCTAssertTrue(option.isHittable, app.debugDescription)
+            option.tap()
+            XCTAssertTrue(option.isSelected)
+            attachScreenshot(named: "Appearance - \(label)", app: app)
+            app.buttons[ID.settingsDoneButton].firstMatch.tap()
+
+            let row = app.element(id: ID.noteRow)
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(row.label.contains(title))
+            XCTAssertTrue(row.label.contains("42:18"))
+        }
+
+        app.element(id: ID.noteRow).tap()
+        XCTAssertTrue(app.element(id: ID.noteDetailScreen).waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts[ID.transcriptionBody].label, transcript)
+    }
+
+    @MainActor
     func testSelectingNoteShowsDetailScreen() throws {
         let noteTitle = "UI Test Note"
         let app = launchApp(seedNoteTitle: noteTitle)

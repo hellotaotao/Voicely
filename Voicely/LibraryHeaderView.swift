@@ -13,7 +13,9 @@ struct LibraryTitleHeader: View {
         let _ = serifLoader.revision
         VStack(alignment: .leading, spacing: 2) {
             if style == .cards {
-                Text(Date().formatted(.dateTime.month(.abbreviated).day().weekday(.wide)))
+                (Text(Date().formatted(.dateTime.month(.abbreviated).day()))
+                 + Text(verbatim: " · ")
+                 + Text(Date().formatted(.dateTime.weekday(.wide))))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(VoicelyTheme.textSecondary)
             }
@@ -27,7 +29,7 @@ struct LibraryTitleHeader: View {
 
 struct LibrarySearchBar: View {
     @Binding var text: String
-    var prompt: String = String(localized: "Search recordings")
+    var prompt: String = String(localized: "Search recordings and transcripts")
 
     var body: some View {
         HStack(spacing: 8) {
@@ -35,10 +37,11 @@ struct LibrarySearchBar: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(VoicelyTheme.textSecondary)
 
-            TextField(prompt, text: $text)
+            TextField("", text: $text, prompt: Text(prompt).foregroundColor(VoicelyTheme.textSecondary))
                 .font(.system(size: 15))
                 .foregroundStyle(VoicelyTheme.textPrimary)
                 .textFieldStyle(.plain)
+                .accessibilityLabel(prompt)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
 

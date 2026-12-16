@@ -45,6 +45,7 @@ struct ContentView: View {
         ProcessInfo.processInfo.isMacCatalystApp ? .automatic : .all
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var compactLibraryEditMode: EditMode = .inactive
     @State private var isDropTargeted = false
     @State private var folderFilter: NoteFolderFilter = .all
     @State private var searchText = ""
@@ -332,16 +333,11 @@ struct ContentView: View {
                 showsRecordingControls: false,
                 showsCustomCompactHeader: true
             )
-            .navigationTitle("Voicely")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                libraryToolbarContent
-            }
-            .toolbarBackground(VoicelyTheme.background, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .environment(\.editMode, $compactLibraryEditMode)
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { noteID in
                 if let note = voiceNotes.first(where: { $0.id == noteID }) {
-                    detailView(note)
+                    detailView(note, usesCompactRecordingNavigation: true)
                 } else {
                     DetailPlaceholderView()
                 }
@@ -426,10 +422,6 @@ struct ContentView: View {
             if cloudManager.isCloudEnabled {
                 SyncStatusView()
                     .environmentObject(cloudManager)
-            } else if !usesSplitLayout {
-                Color.clear
-                    .frame(width: 1, height: 1)
-                    .accessibilityHidden(true)
             }
         }
 
@@ -437,6 +429,37 @@ struct ContentView: View {
             EditButton()
                 .tint(VoicelyTheme.accent)
         }
+    }
+
+    private var compactLibraryToolbar: some View {
+        HStack {
+            Button {
+                showingSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 20))
+                    .foregroundStyle(VoicelyTheme.textPrimary)
+                    .frame(width: 44, height: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Settings")
+            .accessibilityIdentifier(AccessibilityIdentifiers.Navigation.settingsButton)
+
+            Spacer()
+
+            EditButton()
+                .font(.system(size: 15, weight: .semibold))
+                .tint(VoicelyTheme.accent)
+                .frame(minHeight: 44)
+        }
+        .overlay {
+            if cloudManager.isCloudEnabled {
+                SyncStatusView(showsCompactLabel: true)
+                    .environmentObject(cloudManager)
+            }
+        }
+        .padding(.horizontal, 20)
     }
 
     private func sidebarWidth(for geometry: GeometryProxy) -> CGFloat {
@@ -499,13 +522,14 @@ struct ContentView: View {
                     .safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 0) {
                             if showsCustomCompactHeader {
+                                compactLibraryToolbar
                                 LibraryTitleHeader(style: mainScreenStyle)
                                     .padding(.horizontal, 20)
                                     .padding(.top, 2)
                                     .padding(.bottom, 10)
                                 LibrarySearchBar(text: $searchText)
                                     .padding(.horizontal, 20)
-                                    .padding(.bottom, 10)
+                                    .padding(.bottom, mainScreenStyle == .cards ? 2 : 6)
                             }
                             folderBar(horizontalInset: horizontalMargin)
                             transcriptionQueueBar(horizontalInset: horizontalMargin) { noteID in
@@ -784,8 +808,8 @@ struct ContentView: View {
             isLastInSection: isLastInSection,
             isSelected: selectedNoteID == note.id,
             isBeingDragged: draggingNoteID == note.id,
-            // Inside a folder every row would show the same dot.
-            folderColor: folderFilter == .all ? folders.color(forSlot: note.folderSlot) : nil,
+            // Inside a folder every row would show the same folder name.
+            folderName: folderFilter == .all ? folders.folder(forSlot: note.folderSlot)?.name : nil,
             searchQuery: NoteSearch.query(searchText)
         )
 
@@ -822,7 +846,7 @@ struct ContentView: View {
         .background(VoicelyTheme.groupedBackground)
     }
 
-    private func detailView(_ note: VoiceNote) -> some View {
+    private func detailView(_ note: VoiceNote, usesCompactRecordingNavigation: Bool = false) -> some View {
         VoiceNoteDetailView(
             note: note,
             audioService: audioService,
@@ -831,7 +855,8 @@ struct ContentView: View {
             activeTranscriptionTitle: activeTranscriptionNote?.displayTitle,
             sidebarIsHidden: splitColumnVisibility == .detailOnly,
             searchQuery: NoteSearch.query(searchText),
-            recordingBottomClearance: usesSplitLayout ? 20 : compactRecordingOverlayInset
+            recordingBottomClearance: usesCompactRecordingNavigation ? compactRecordingOverlayInset : 20,
+            usesCompactRecordingNavigation: usesCompactRecordingNavigation
         )
         .environmentObject(transcriptionService)
     }
@@ -1778,6 +1803,8 @@ struct VoiceNoteDetailView: View {
     /// The library search, trimmed; its matches are marked in the transcript.
     var searchQuery = ""
     var recordingBottomClearance: CGFloat = 108
+    var usesCompactRecordingNavigation = false
+    @Environment(\.dismiss) private var dismiss
     @AppStorage(MainScreenStyle.storageKey) private var mainScreenStyle: MainScreenStyle = .cards
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject var transcriptionService: TranscriptionService
@@ -2415,18 +2442,43 @@ struct VoiceNoteDetailView: View {
         }
     }
 
+    private var recordingLanguageKey: String {
+        Qwen3ASRDefaults.languageKey(
+            transcriptionService.fixedLanguage(for: note.id)?.key ?? transcriptionService.languageSettingKey()
+        )
+    }
+
+    private var usesInlineRecordingHeader: Bool {
+        usesCompactRecordingNavigation && isRecordingInProgress && !isEditing
+    }
+
+    private func recordingStatusBarClearance(in geometry: GeometryProxy) -> CGFloat {
+        guard usesInlineRecordingHeader else { return 0 }
+        // A hidden navigation bar can report zero destination insets during the push.
+        // Use the actual window inset and never add more than that inset.
+        let windowTop = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.top }
+            .first ?? geometry.safeAreaInsets.top
+        return max(0, windowTop - max(0, geometry.frame(in: .global).minY))
+    }
+
     @ViewBuilder
     private var detailBodyContent: some View {
         if isRecordingInProgress && !isEditing {
-            ActiveRecordingView(
-                note: note,
-                audioService: audioService,
-                languageKey: Qwen3ASRDefaults.languageKey(
-                    transcriptionService.fixedLanguage(for: note.id)?.key ?? transcriptionService.languageSettingKey()
-                ),
-                style: mainScreenStyle,
-                bottomClearance: recordingBottomClearance
-            )
+            GeometryReader { geometry in
+                ActiveRecordingView(
+                    note: note,
+                    audioService: audioService,
+                    languageKey: recordingLanguageKey,
+                    style: mainScreenStyle,
+                    // The compact bar is anchored to the screen edge rather than the safe area.
+                    bottomClearance: usesCompactRecordingNavigation
+                        ? max(0, recordingBottomClearance - geometry.safeAreaInsets.bottom)
+                        : recordingBottomClearance,
+                    onBack: usesCompactRecordingNavigation ? { dismiss() } : nil
+                )
+                .padding(.top, recordingStatusBarClearance(in: geometry))
+            }
         } else {
             finishedDetailScrollView
         }
@@ -2819,7 +2871,7 @@ struct VoiceNoteDetailView: View {
     /// With the sidebar open the Mac's navigation bar over the note is empty, so
     /// the page takes its place. Otherwise it holds buttons and stays.
     private var hidesNavigationBar: Bool {
-        ProcessInfo.processInfo.isMacCatalystApp && !sidebarIsHidden
+        usesInlineRecordingHeader || (ProcessInfo.processInfo.isMacCatalystApp && !sidebarIsHidden)
     }
 
     /// Takes over from the card at the moment its content reaches

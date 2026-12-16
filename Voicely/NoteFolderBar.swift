@@ -42,6 +42,7 @@ struct NoteFolderBar: View {
                 Rectangle()
                     .fill(VoicelyTheme.border)
                     .frame(height: 1)
+                    .padding(.horizontal, horizontalInset)
             }
         }
         .sensoryFeedback(.selection, trigger: targetedItem) { _, newValue in newValue != nil }

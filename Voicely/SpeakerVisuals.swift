@@ -296,54 +296,37 @@ struct SpeakerAvatarStack: View {
                     .foregroundStyle(VoicelyTheme.accent)
             }
             .frame(width: 48, height: 36)
-        } else if shown.count == 1 {
-            avatarCircle(shown[0], size: 26)
-                .frame(width: 48, height: 30, alignment: .center)
-        } else if shown.count == 2 {
-            // 26pt circles overlapping by 8pt = 44pt total width inside 48pt column
-            HStack(spacing: -8) {
-                avatarCircle(shown[0], size: 26, textOffsetX: -1.5)
-                    .zIndex(2)
-                avatarCircle(shown[1], size: 26, textOffsetX: 1.5)
-                    .zIndex(1)
-            }
-            .frame(width: 48, height: 30, alignment: .center)
         } else {
-            // Compact triangle cluster inside 48pt width so all 3 initials stay clearly visible
-            ZStack(alignment: .top) {
-                HStack(spacing: -2) {
-                    avatarCircle(shown[0], size: 24, fontSize: 10, textOffsetX: -0.5, textOffsetY: -0.5)
-                        .zIndex(3)
-                    avatarCircle(shown[1], size: 24, fontSize: 10, textOffsetX: 0.5, textOffsetY: -0.5)
-                        .zIndex(2)
+            HStack(spacing: shown.count == 3 ? -13 : -8) {
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, speaker in
+                    avatarCircle(
+                        speaker,
+                        textOffsetX: shown.count == 3 && index < 2 ? -5 : 0
+                    )
+                    .zIndex(Double(index))
                 }
-                avatarCircle(shown[2], size: 24, fontSize: 10, textOffsetY: 1)
-                    .offset(y: 16)
-                    .zIndex(1)
             }
-            .frame(width: 48, height: 42, alignment: .top)
+            .fixedSize()
+            .frame(width: 48, height: 30)
         }
     }
 
     private func avatarCircle(
         _ speaker: NoteSpeakerSummary.Entry,
-        size: CGFloat,
-        fontSize: CGFloat = 11,
-        textOffsetX: CGFloat = 0,
-        textOffsetY: CGFloat = 0
+        textOffsetX: CGFloat
     ) -> some View {
         ZStack {
             Circle()
                 .fill(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
             Text(speaker.avatarInitial)
-                .font(.system(size: fontSize, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(VoicelyTheme.onColor)
-                .offset(x: textOffsetX, y: textOffsetY)
+                .offset(x: textOffsetX)
         }
-        .frame(width: size, height: size)
+        .frame(width: 26, height: 26)
         .overlay(
             Circle()
-                .stroke(VoicelyTheme.surface, lineWidth: 2)
+                .strokeBorder(VoicelyTheme.surface, lineWidth: 2)
         )
     }
 }

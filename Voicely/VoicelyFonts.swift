@@ -183,7 +183,8 @@ enum VoicelyTypography {
     static func libraryTitle(style: MainScreenStyle) -> Font {
         switch style {
         case .cards:
-            return serifFont(size: 34, weight: .bold)
+            // The Latin wordmark stays serif even while the script-specific font downloads.
+            return .system(size: 34, weight: .bold, design: .serif)
         case .list:
             return .system(size: 32, weight: .bold)
         }

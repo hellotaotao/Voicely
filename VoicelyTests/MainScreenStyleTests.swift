@@ -19,6 +19,12 @@ struct MainScreenStyleTests {
         #expect(MainScreenStyle(rawValue: "unknown") == nil)
     }
 
+    @Test func libraryRowDurationUsesCompactClockFormatting() {
+        #expect(NoteRowDuration.display(5) == "0:05")
+        #expect(NoteRowDuration.display(2538) == "42:18")
+        #expect(NoteRowDuration.display(3605) == "1:00:05")
+    }
+
     @Test func dateGroupingDiffersBetweenCardsAndList() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!

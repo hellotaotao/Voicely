@@ -27,7 +27,7 @@ enum SpeechLanguageCopy {
     static func shortName(for key: String) -> String {
         Qwen3ASRDefaults.languageKey(key) == "english"
             ? String(localized: "English & European")
-            : String(localized: "All languages")
+            : String(localized: "Auto Detect")
     }
 
     /// What the choice does, under the picker in Settings and when asking

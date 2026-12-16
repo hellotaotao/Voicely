@@ -56,29 +56,44 @@ final class SerifFontLoader: ObservableObject {
     static let shared = SerifFontLoader()
 
     @Published private(set) var revision: Int = 0
-    private var requestedScripts: Set<SerifLanguageScript> = []
+    private var inFlightScripts: Set<SerifLanguageScript> = []
 
     private init() {}
 
     func ensureLoadedIfNeeded(for script: SerifLanguageScript) {
         guard script == .simplifiedChinese || script == .traditionalChinese else { return }
-        guard !requestedScripts.contains(script) else { return }
+        guard !inFlightScripts.contains(script) else { return }
         let postScriptNames = Self.postScriptNames(for: script)
         if postScriptNames.allSatisfy(Self.isFontAvailable) {
-            requestedScripts.insert(script)
             return
         }
-        requestedScripts.insert(script)
+        inFlightScripts.insert(script)
 
-        let descriptors = postScriptNames.map { name in
+        var descriptors = postScriptNames.map { name in
             CTFontDescriptorCreateWithAttributes([kCTFontNameAttribute: name] as CFDictionary)
-        } as CFArray
+        }
+        let familyName = script == .traditionalChinese ? "Songti TC" : "Songti SC"
+        descriptors.append(
+            CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: familyName] as CFDictionary)
+        )
 
-        CTFontDescriptorMatchFontDescriptorsWithProgressHandler(descriptors, nil) { state, _ in
-            if state == .didFinish || state == .didMatch {
+        CTFontDescriptorMatchFontDescriptorsWithProgressHandler(descriptors as CFArray, nil) { state, _ in
+            switch state {
+            case .didMatch:
                 Task { @MainActor [weak self] in
                     self?.revision &+= 1
                 }
+            case .didFinish:
+                Task { @MainActor [weak self] in
+                    self?.inFlightScripts.remove(script)
+                    self?.revision &+= 1
+                }
+            case .didFailWithError:
+                Task { @MainActor [weak self] in
+                    self?.inFlightScripts.remove(script)
+                }
+            default:
+                break
             }
             return true
         }

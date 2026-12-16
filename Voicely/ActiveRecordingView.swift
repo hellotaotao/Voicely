@@ -65,7 +65,7 @@ struct ActiveRecordingView: View {
         HStack(spacing: 8) {
             PulsingRecordDot(isPaused: isPaused, size: 9)
 
-            Text(isPaused ? "Paused" : "Recording")
+            Text(isPaused ? "Paused" : "Currently recording")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(isPaused ? VoicelyTheme.warningText : VoicelyTheme.record)
 
@@ -81,37 +81,36 @@ struct ActiveRecordingView: View {
     // MARK: - Cards Header & Transcript Card
 
     private var cardsHeader: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(recordingTitle)
-                .font(VoicelyTypography.recordingTitle(style: .cards))
-                .foregroundStyle(VoicelyTheme.textPrimary)
-                .lineLimit(2)
-                .accessibilityIdentifier(AccessibilityIdentifiers.Detail.title)
+        let headerSummary = summary
+        return RecordingClockReader(clock: audioService.clock) { elapsed in
+            VStack(alignment: .leading, spacing: 8) {
+                Text(recordingTitle)
+                    .font(VoicelyTypography.recordingTitle(style: .cards))
+                    .foregroundStyle(VoicelyTheme.textPrimary)
+                    .lineLimit(2)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.title)
 
-            HStack(spacing: 6) {
-                RecordingClockReader(clock: audioService.clock) { elapsed in
+                HStack(spacing: 6) {
                     Text(formatClock(elapsed))
                         .font(.system(size: 13, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(VoicelyTheme.textSecondary)
+
+                    if !headerSummary.speakers.isEmpty {
+                        Text(verbatim: "·")
+                            .font(.system(size: 13))
+                            .foregroundStyle(VoicelyTheme.textSecondary)
+                        Text(headerSummary.speakers.count == 1
+                             ? String(localized: "Heard 1 speaker")
+                             : String(localized: "Heard \(headerSummary.speakers.count) speakers"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(VoicelyTheme.textSecondary)
+                    }
                 }
 
-                if !summary.speakers.isEmpty {
-                    Text(verbatim: "·")
-                        .font(.system(size: 13))
-                        .foregroundStyle(VoicelyTheme.textSecondary)
-                    Text(summary.speakers.count == 1
-                         ? String(localized: "Heard 1 speaker")
-                         : String(localized: "Heard \(summary.speakers.count) speakers"))
-                        .font(.system(size: 13))
-                        .foregroundStyle(VoicelyTheme.textSecondary)
-                }
-            }
-
-            if !summary.speakers.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(summary.speakers) { speaker in
+                if !headerSummary.speakers.isEmpty {
+                    WrappingFlowLayout(horizontalSpacing: 8, verticalSpacing: 6) {
+                        ForEach(headerSummary.speakers) { speaker in
                             HStack(spacing: 6) {
                                 Circle()
                                     .fill(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
@@ -145,7 +144,8 @@ struct ActiveRecordingView: View {
                                 Text(speakerName)
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(VoicelyTheme.speakerColor(forOrderIndex: orderIndex))
-                                    .lineLimit(2)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
                             if let startTime = turn.startTime {
                                 Text(formatClock(startTime))
@@ -154,7 +154,7 @@ struct ActiveRecordingView: View {
                                     .foregroundStyle(VoicelyTheme.textSecondary)
                             }
                         }
-                        .frame(width: 40, alignment: .leading)
+                        .frame(width: 44, alignment: .leading)
 
                         Text(turn.text)
                             .font(VoicelyTypography.recordingTranscriptBody(style: .cards))
@@ -189,40 +189,41 @@ struct ActiveRecordingView: View {
     // MARK: - List Header Card & Full-Bleed Transcript
 
     private var listHeaderCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(recordingTitle)
-                    .font(VoicelyTypography.recordingTitle(style: .list))
-                    .foregroundStyle(VoicelyTheme.textPrimary)
-                    .lineLimit(2)
-                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.title)
+        let headerSummary = summary
+        return RecordingClockReader(clock: audioService.clock) { elapsed in
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(recordingTitle)
+                        .font(VoicelyTypography.recordingTitle(style: .list))
+                        .foregroundStyle(VoicelyTheme.textPrimary)
+                        .lineLimit(2)
+                        .accessibilityIdentifier(AccessibilityIdentifiers.Detail.title)
 
-                Spacer(minLength: 8)
+                    Spacer(minLength: 8)
 
-                RecordingClockReader(clock: audioService.clock) { elapsed in
                     Text(formatClock(elapsed))
                         .font(.system(size: 15, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(VoicelyTheme.textSecondary)
                 }
-            }
 
-            if !summary.speakers.isEmpty {
-                SpeakerShareBar(speakers: summary.speakers, height: 6)
+                if !headerSummary.speakers.isEmpty {
+                    SpeakerShareBar(speakers: headerSummary.speakers, height: 6)
 
-                WrappingFlowLayout(horizontalSpacing: 12, verticalSpacing: 4) {
-                    ForEach(summary.speakers) { speaker in
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
-                                .frame(width: 7, height: 7)
-                            Text(speaker.name)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(VoicelyTheme.textPrimary)
-                            Text(formatCompactSpeakerDuration(speaker.spokenDuration))
-                                .font(.system(size: 12))
-                                .monospacedDigit()
-                                .foregroundStyle(VoicelyTheme.textSecondary)
+                    WrappingFlowLayout(horizontalSpacing: 12, verticalSpacing: 4) {
+                        ForEach(headerSummary.speakers) { speaker in
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
+                                    .frame(width: 7, height: 7)
+                                Text(speaker.name)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(VoicelyTheme.textPrimary)
+                                Text(formatCompactSpeakerDuration(speaker.spokenDuration))
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .foregroundStyle(VoicelyTheme.textSecondary)
+                            }
                         }
                     }
                 }

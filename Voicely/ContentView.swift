@@ -141,6 +141,7 @@ struct ContentView: View {
         libraryLayout
         .tint(VoicelyTheme.accent)
         .onAppear {
+            SerifFontLoader.shared.ensureLoadedIfNeeded(for: .current)
             configureRecordingSession()
             syncInitialSelection()
             consumePendingStartRecordingQuickActionIfNeeded()
@@ -331,7 +332,7 @@ struct ContentView: View {
                 showsRecordingControls: false,
                 showsCustomCompactHeader: true
             )
-            .navigationTitle("")
+            .navigationTitle("Voicely")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 libraryToolbarContent
@@ -425,6 +426,10 @@ struct ContentView: View {
             if cloudManager.isCloudEnabled {
                 SyncStatusView()
                     .environmentObject(cloudManager)
+            } else if !usesSplitLayout {
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .accessibilityHidden(true)
             }
         }
 
@@ -1429,6 +1434,7 @@ struct RecordingControls: View {
         .sheet(item: $timerSheetRequest) { request in
             RecordingTimerSheet(session: session, request: request)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityIdentifiers.Library.recordingControls)
     }
 
@@ -2485,7 +2491,7 @@ struct VoiceNoteDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(hidesNavigationBar ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
-            if usesCompactDetailLayout {
+            if usesCompactDetailLayout && (!isRecordingInProgress || isEditing) {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: toggleEdit) {
                         Text(isEditing ? "Done" : "Edit")

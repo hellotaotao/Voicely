@@ -89,7 +89,10 @@ enum DemoLibrary {
             if let elapsed = item.recordingSeconds {
                 // Still recording: no duration yet, and the transcript is the live one.
                 note.duration = 0
-                note.setTranscript(text, spans: nil)
+                note.setTranscript(text, spans: spans)
+                if spans != nil, let speakers = speakerTranscript(for: item, audioPath: audioPath) {
+                    note.setSpeakerTranscript(speakers)
+                }
                 note.isTranscribing = true
                 recordingElapsedSeconds = elapsed
             } else {

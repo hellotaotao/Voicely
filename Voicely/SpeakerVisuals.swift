@@ -35,20 +35,44 @@ struct NoteSpeakerSummary: Equatable {
 
     @MainActor
     static func from(note: VoiceNote) -> NoteSpeakerSummary {
-        build(
+        let spans = note.transcriptSpans
+        let maxSpanEnd = spans?.lazy.map(\.end).max() ?? 0
+        let resolvedDuration = max(note.knownDuration ?? 0, maxSpanEnd)
+        return build(
             text: note.displayTranscription,
             speakers: note.speakerTranscript,
-            totalDuration: note.knownDuration
+            spans: spans,
+            totalDuration: resolvedDuration > 0 ? resolvedDuration : nil
         )
     }
 
     static func build(
         text: String,
         speakers: SpeakerTranscript?,
+        spans: [TranscriptSpan]? = nil,
         totalDuration: TimeInterval?
     ) -> NoteSpeakerSummary {
         guard let speakers, speakers.fits(text: text) else {
-            return .empty
+            // Single-speaker or untagged transcript with spans: still expose timed turns for the recording screen
+            guard let spans, !spans.isEmpty else {
+                return .empty
+            }
+            let units = TranscriptTimeline.units(text: text, spans: spans)
+            let nsText = text as NSString
+            let turns: [Turn] = units.enumerated().compactMap { idx, unit in
+                let slice = nsText.substring(with: unit.range).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !slice.isEmpty else { return nil }
+                return Turn(
+                    id: idx,
+                    speakerID: nil,
+                    orderIndex: nil,
+                    speakerName: nil,
+                    avatarInitial: nil,
+                    startTime: unit.start,
+                    text: slice
+                )
+            }
+            return NoteSpeakerSummary(speakers: [], firstExcerptSpeaker: nil, firstExcerptText: nil, turns: turns)
         }
 
         let nsText = text as NSString
@@ -63,6 +87,9 @@ struct NoteSpeakerSummary: Equatable {
             unitOffsets.append((offset, unit))
             offset += unit.length
         }
+
+        let maxStart = unitOffsets.compactMap(\.unit.start).max() ?? 0
+        let tailEnd = max(maxStart, totalDuration ?? maxStart)
 
         for index in unitOffsets.indices {
             let unit = unitOffsets[index].unit
@@ -80,7 +107,7 @@ struct NoteSpeakerSummary: Equatable {
                         break
                     }
                 }
-                let end = nextStart ?? max(start, totalDuration ?? start)
+                let end = nextStart ?? tailEnd
                 let delta = max(0, end - start)
                 durationsByID[speakerID, default: 0] += delta
             }
@@ -214,20 +241,43 @@ struct SpeakerShareBar: View {
 
     var body: some View {
         GeometryReader { geo in
-            let visible = speakers.filter { $0.share > 0 }
+            let visible = speakers
             let spacing: CGFloat = visible.count > 1 ? 2 : 0
-            let usableWidth = max(0, geo.size.width - spacing * CGFloat(max(0, visible.count - 1)))
+            let totalGap = spacing * CGFloat(max(0, visible.count - 1))
+            let usableWidth = max(0, geo.size.width - totalGap)
+            let weights = normalizedWeights(for: visible, usableWidth: usableWidth)
 
-            HStack(spacing: spacing) {
-                ForEach(visible) { speaker in
-                    RoundedRectangle(cornerRadius: height / 2, style: .continuous)
-                        .fill(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
-                        .frame(width: max(4, usableWidth * CGFloat(speaker.share)), height: height)
+            if !weights.isEmpty {
+                HStack(spacing: spacing) {
+                    ForEach(Array(zip(visible, weights)), id: \.0.id) { speaker, width in
+                        RoundedRectangle(cornerRadius: height / 2, style: .continuous)
+                            .fill(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
+                            .frame(width: width, height: height)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: height)
+    }
+
+    private func normalizedWeights(for entries: [NoteSpeakerSummary.Entry], usableWidth: CGFloat) -> [CGFloat] {
+        guard !entries.isEmpty, usableWidth > 0 else { return [] }
+        let rawShares = entries.map { max($0.share, 0) }
+        let sum = rawShares.reduce(0, +)
+        let equalShare = 1.0 / Double(entries.count)
+        let fractions = rawShares.map { sum > 0 ? ($0 / sum) : equalShare }
+        let minWidth = min(6.0, usableWidth / CGFloat(entries.count))
+        let rawWidths = fractions.map { max(minWidth, usableWidth * CGFloat($0)) }
+        let rawTotal = rawWidths.reduce(0, +)
+        guard rawTotal > usableWidth else { return rawWidths }
+        let excess = rawTotal - usableWidth
+        let reducibleTotal = rawWidths.reduce(0) { $0 + max(0, $1 - minWidth) }
+        guard reducibleTotal > 0 else { return rawWidths.map { _ in usableWidth / CGFloat(entries.count) } }
+        return rawWidths.map { w in
+            let reducible = max(0, w - minWidth)
+            return w - excess * (reducible / reducibleTotal)
+        }
     }
 }
 
@@ -246,28 +296,55 @@ struct SpeakerAvatarStack: View {
                     .foregroundStyle(VoicelyTheme.accent)
             }
             .frame(width: 48, height: 36)
-        } else {
-            // 26pt circles overlapping by 8pt: 1 avatar = 26, 2 = 44, 3 = 62 (clamped via -15 spacing for 3 to stay inside 48pt).
-            let spacing: CGFloat = shown.count >= 3 ? -15 : -8
-            HStack(spacing: spacing) {
-                ForEach(Array(shown.enumerated()), id: \.element.id) { idx, speaker in
-                    ZStack {
-                        Circle()
-                            .fill(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
-                        Text(speaker.avatarInitial)
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(VoicelyTheme.onColor)
-                    }
-                    .frame(width: 26, height: 26)
-                    .overlay(
-                        Circle()
-                            .stroke(VoicelyTheme.surface, lineWidth: 2)
-                    )
-                    .zIndex(Double(shown.count - idx))
-                }
+        } else if shown.count == 1 {
+            avatarCircle(shown[0], size: 26)
+                .frame(width: 48, height: 30, alignment: .center)
+        } else if shown.count == 2 {
+            // 26pt circles overlapping by 8pt = 44pt total width inside 48pt column
+            HStack(spacing: -8) {
+                avatarCircle(shown[0], size: 26, textOffsetX: -1.5)
+                    .zIndex(2)
+                avatarCircle(shown[1], size: 26, textOffsetX: 1.5)
+                    .zIndex(1)
             }
             .frame(width: 48, height: 30, alignment: .center)
+        } else {
+            // Compact triangle cluster inside 48pt width so all 3 initials stay clearly visible
+            ZStack(alignment: .top) {
+                HStack(spacing: -2) {
+                    avatarCircle(shown[0], size: 24, fontSize: 10, textOffsetX: -0.5, textOffsetY: -0.5)
+                        .zIndex(3)
+                    avatarCircle(shown[1], size: 24, fontSize: 10, textOffsetX: 0.5, textOffsetY: -0.5)
+                        .zIndex(2)
+                }
+                avatarCircle(shown[2], size: 24, fontSize: 10, textOffsetY: 1)
+                    .offset(y: 16)
+                    .zIndex(1)
+            }
+            .frame(width: 48, height: 42, alignment: .top)
         }
+    }
+
+    private func avatarCircle(
+        _ speaker: NoteSpeakerSummary.Entry,
+        size: CGFloat,
+        fontSize: CGFloat = 11,
+        textOffsetX: CGFloat = 0,
+        textOffsetY: CGFloat = 0
+    ) -> some View {
+        ZStack {
+            Circle()
+                .fill(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
+            Text(speaker.avatarInitial)
+                .font(.system(size: fontSize, weight: .bold))
+                .foregroundStyle(VoicelyTheme.onColor)
+                .offset(x: textOffsetX, y: textOffsetY)
+        }
+        .frame(width: size, height: size)
+        .overlay(
+            Circle()
+                .stroke(VoicelyTheme.surface, lineWidth: 2)
+        )
     }
 }
 

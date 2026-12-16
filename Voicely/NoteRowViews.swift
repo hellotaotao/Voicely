@@ -72,7 +72,14 @@ struct VoiceNoteRow: View {
     }
 
     private var timestampString: String {
-        note.timestamp.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened))
+        let calendar = Calendar.current
+        if calendar.isDateInToday(note.timestamp) || calendar.isDateInYesterday(note.timestamp) {
+            return note.timestamp.formatted(Date.FormatStyle(date: .omitted, time: .shortened))
+        }
+        if calendar.isDate(note.timestamp, equalTo: Date(), toGranularity: .year) {
+            return note.timestamp.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        }
+        return note.timestamp.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened))
     }
 
     private var queuedMetaLabel: String {

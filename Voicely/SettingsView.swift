@@ -352,7 +352,7 @@ struct SettingsView: View {
                 HStack(spacing: 6) {
                     ZStack {
                         Circle()
-                            .stroke(isSelected ? VoicelyTheme.accent : VoicelyTheme.border, lineWidth: isSelected ? 6 : 1.5)
+                            .strokeBorder(isSelected ? VoicelyTheme.accent : VoicelyTheme.border, lineWidth: isSelected ? 5.5 : 1.5)
                             .frame(width: 18, height: 18)
                         if isSelected {
                             Circle()
@@ -365,6 +365,7 @@ struct SettingsView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(VoicelyTheme.textPrimary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
 
                     if isDefault {
                         Text("Default")
@@ -374,6 +375,7 @@ struct SettingsView: View {
                             .padding(.vertical, 2)
                             .background(VoicelyTheme.accentSoft, in: Capsule())
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
 
                     Spacer(minLength: 0)

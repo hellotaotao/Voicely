@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 @testable import Voicely
 
@@ -92,6 +93,75 @@ struct MainScreenStyleTests {
         #expect(summary.firstExcerptSpeaker?.id == 3)
         #expect(summary.firstExcerptText == "Hello team.")
         #expect(summary.turns.count == 4)
+    }
+
+    @Test func speakerSummaryMeasuresLastTurnUsingTotalOrFallbackDuration() {
+        let s1 = "First part. "
+        let s2 = "Second ongoing part."
+        let text = s1 + s2
+        let speakers = SpeakerTranscript(
+            audioPath: "live.m4a",
+            units: [
+                .init(length: s1.utf16.count, start: 0, speaker: 1),
+                .init(length: s2.utf16.count, start: 10, speaker: 2),
+            ]
+        )
+
+        let summary = NoteSpeakerSummary.build(text: text, speakers: speakers, totalDuration: 25)
+        #expect(summary.speakers.count == 2)
+        #expect(abs(summary.speakers[0].spokenDuration - 10) < 0.01)
+        #expect(abs(summary.speakers[1].spokenDuration - 15) < 0.01)
+        #expect(summary.speakers[1].share > 0.5)
+    }
+
+    @Test func speakerSummaryBuildsTimedTurnsFromSpansWithoutSpeakers() {
+        let s1 = "Hello world. "
+        let s2 = "How are you?"
+        let text = s1 + s2
+        let spans = [
+            TranscriptSpan(length: s1.utf16.count, start: 0, end: 3),
+            TranscriptSpan(length: s2.utf16.count, start: 4, end: 8),
+        ]
+        let summary = NoteSpeakerSummary.build(text: text, speakers: nil, spans: spans, totalDuration: 8)
+        #expect(summary.speakers.isEmpty)
+        #expect(summary.turns.count == 2)
+        #expect(summary.turns[0].startTime == 0)
+        #expect(summary.turns[1].startTime == 4)
+    }
+
+    @MainActor
+    @Test func liveSpeakerSummaryUsesTheLatestTranscriptEnd() {
+        let first = "First part. "
+        let second = "Second part."
+        let note = VoiceNote(title: "Recording", audioFilePath: "live.m4a")
+        note.setTranscript(first + second, spans: [
+            .init(length: first.utf16.count, start: 0, end: 8),
+            .init(length: second.utf16.count, start: 10, end: 15),
+        ])
+        let stored = note.setSpeakerTranscript(.init(
+            audioPath: note.audioFilePath,
+            units: [
+                .init(length: first.utf16.count, start: 0, speaker: 1),
+                .init(length: second.utf16.count, start: 10, speaker: 2),
+            ]
+        ))
+        #expect(stored)
+        #expect(note.knownDuration == nil)
+
+        let summary = NoteSpeakerSummary.from(note: note)
+        #expect(summary.speakers.map(\.spokenDuration) == [10, 5])
+    }
+
+    @MainActor
+    @Test func speakerShareBarRendersWhenGapsExhaustTheAvailableWidth() {
+        let speakers = [1, 2].map {
+            NoteSpeakerSummary.Entry(
+                id: $0, orderIndex: $0 - 1, name: String($0), avatarInitial: String($0),
+                spokenDuration: 5, share: 0.5
+            )
+        }
+        let renderer = ImageRenderer(content: SpeakerShareBar(speakers: speakers).frame(width: 1, height: 4))
+        #expect(renderer.cgImage != nil)
     }
 
     @Test func serifLanguageScriptMapsLanguagesCorrectly() {

@@ -30,6 +30,8 @@ struct LibraryTitleHeader: View {
 struct LibrarySearchBar: View {
     @Binding var text: String
     var prompt: String = String(localized: "Search recordings and transcripts")
+    var height: CGFloat = 44
+    var cornerRadius: CGFloat = 14
 
     var body: some View {
         HStack(spacing: 8) {
@@ -58,13 +60,13 @@ struct LibrarySearchBar: View {
             }
         }
         .padding(.horizontal, 14)
-        .frame(height: 44)
+        .frame(height: height)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(VoicelyTheme.surface)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(VoicelyTheme.border, lineWidth: 1)
         )
     }

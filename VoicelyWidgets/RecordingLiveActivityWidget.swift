@@ -16,51 +16,39 @@ struct VoicelyWidgetsBundle: WidgetBundle {
     }
 }
 
+/// The recording banner keeps one opaque graphite look in light and dark mode,
+/// so it reads on any wallpaper.
+private enum ActivityPalette {
+    static let background = Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1C / 255)
+    static let red = Color(red: 0xE5 / 255, green: 0x60 / 255, blue: 0x5A / 255)
+    static let redSoft = Color(red: 0x3A / 255, green: 0x24 / 255, blue: 0x22 / 255)
+    static let secondaryText = Color(red: 0xA8 / 255, green: 0xA8 / 255, blue: 0xA8 / 255)
+    static let paused = Color(red: 0xD9 / 255, green: 0xA0 / 255, blue: 0x66 / 255)
+}
+
 struct RecordingLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RecordingActivityAttributes.self) { context in
             RecordingLiveActivityLockScreenView(context: context)
-                .activityBackgroundTint(Color(.systemBackground))
-                .activitySystemActionForegroundColor(.red)
+                .activityBackgroundTint(ActivityPalette.background)
+                .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    Label(context.state.recordingState.displayName, systemImage: context.state.recordingState == .paused ? "pause.circle.fill" : "record.circle.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.red)
-                }
-
-                DynamicIslandExpandedRegion(.trailing) {
-                    ActivityElapsedTimeView(state: context.state, compact: false)
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                }
-
                 DynamicIslandExpandedRegion(.bottom) {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(context.attributes.title)
-                                .font(.headline)
-                                .lineLimit(1)
-                            Text(context.state.recordingState.displayName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                        RecordingPauseButton(state: context.state, diameter: 36)
-                    }
+                    RecordingActivityRow(context: context, iconDiameter: 40)
                 }
             } compactLeading: {
-                Image(systemName: context.state.recordingState == .paused ? "pause.circle.fill" : "record.circle.fill")
-                    .foregroundStyle(.red)
+                RecordingStatusDot(state: context.state.recordingState, diameter: 8)
+                    .padding(.leading, 4)
             } compactTrailing: {
-                ActivityElapsedTimeView(state: context.state, compact: true)
-                    .font(.caption2.weight(.semibold).monospacedDigit())
+                ActivityElapsedTimeView(state: context.state)
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(ActivityPalette.red)
+                    .frame(maxWidth: 64, alignment: .trailing)
             } minimal: {
-                Image(systemName: "record.circle.fill")
-                    .foregroundStyle(.red)
+                RecordingStatusDot(state: context.state.recordingState, diameter: 8)
             }
-            .keylineTint(.red)
+            .keylineTint(ActivityPalette.red)
         }
     }
 }
@@ -69,51 +57,65 @@ private struct RecordingLiveActivityLockScreenView: View {
     let context: ActivityViewContext<RecordingActivityAttributes>
 
     var body: some View {
+        RecordingActivityRow(context: context, iconDiameter: 44)
+            .padding(14)
+            // The tint alone can come out black; the view paints its own graphite.
+            .background(ActivityPalette.background)
+    }
+}
+
+/// Microphone mark, two lines of text, the elapsed time and the pause control,
+/// shared by the Lock Screen and the expanded Dynamic Island.
+private struct RecordingActivityRow: View {
+    let context: ActivityViewContext<RecordingActivityAttributes>
+    let iconDiameter: CGFloat
+
+    var body: some View {
         HStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(Color.red.opacity(0.16))
-                    .frame(width: 44, height: 44)
-                Image(systemName: "mic.fill")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.red)
+                    .fill(ActivityPalette.redSoft)
+                Image(systemName: "mic")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(ActivityPalette.red)
             }
-            .fixedSize()
+            .frame(width: iconDiameter, height: iconDiameter)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(lockScreenTitle)
-                    .font(.headline)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    RecordingStatusDot(state: context.state.recordingState, diameter: 7)
+                    Text(statusText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(ActivityPalette.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                Text(titleText)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.78)
+                    .truncationMode(.tail)
                     .invalidatableContent()
-                Text(lockScreenSubtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .layoutPriority(2)
 
-            VStack(alignment: .trailing, spacing: 3) {
-                Text("Elapsed")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                ActivityElapsedTimeView(state: context.state, compact: false)
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                    .multilineTextAlignment(.trailing)
-                    .invalidatableContent()
-            }
-            .frame(width: 72, alignment: .trailing)
-            .layoutPriority(1)
+            ActivityElapsedTimeView(state: context.state)
+                .font(.system(size: 24, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.trailing)
+                // A live timer reserves room for its longest reading, which would
+                // crowd out the status line; "59:59" fits, an hour or more shrinks.
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(width: 80, alignment: .trailing)
+                .invalidatableContent()
 
             RecordingPauseButton(state: context.state, diameter: 44)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
     }
 
-    private var lockScreenSubtitle: String {
+    /// The recording's title; a scheduled stop takes its place, as before.
+    private var titleText: String {
         guard let endDate = context.state.scheduledEndDate,
               context.state.recordingState != .stopping else {
             return context.attributes.title
@@ -121,7 +123,7 @@ private struct RecordingLiveActivityLockScreenView: View {
         return String(localized: "Stops at \(endDate.formatted(date: .omitted, time: .shortened))")
     }
 
-    private var lockScreenTitle: String {
+    private var statusText: String {
         switch context.state.recordingState {
         case .recording:
             return String(localized: "Voicely is recording")
@@ -130,6 +132,17 @@ private struct RecordingLiveActivityLockScreenView: View {
         case .stopping:
             return String(localized: "Voicely is stopping")
         }
+    }
+}
+
+private struct RecordingStatusDot: View {
+    let state: RecordingActivityAttributes.RecordingState
+    let diameter: CGFloat
+
+    var body: some View {
+        Circle()
+            .fill(state == .recording ? ActivityPalette.red : ActivityPalette.paused)
+            .frame(width: diameter, height: diameter)
     }
 }
 
@@ -157,10 +170,10 @@ private struct RecordingPauseToggleStyle: ToggleStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         Image(systemName: configuration.isOn ? "play.fill" : "pause.fill")
-            .font(.caption.weight(.bold))
+            .font(.system(size: 16, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: diameter, height: diameter)
-            .background(Color.red, in: Circle())
+            .background(ActivityPalette.red, in: Circle())
             .contentShape(Circle())
             .accessibilityElement()
             .accessibilityLabel(configuration.isOn ? String(localized: "Resume recording") : String(localized: "Pause recording"))
@@ -169,17 +182,14 @@ private struct RecordingPauseToggleStyle: ToggleStyle {
 
 private struct ActivityElapsedTimeView: View {
     let state: RecordingActivityAttributes.ContentState
-    let compact: Bool
 
     var body: some View {
         if state.recordingState == .recording {
-            Text(state.timerBaseDate, style: .timer)
+            Text(timerInterval: state.timerBaseDate...Date.distantFuture, countsDown: false)
                 .lineLimit(1)
-                .minimumScaleFactor(compact ? 0.78 : 0.9)
         } else {
             Text(formatElapsed(state.elapsedDuration))
                 .lineLimit(1)
-                .minimumScaleFactor(compact ? 0.78 : 0.9)
         }
     }
 
@@ -193,6 +203,6 @@ private struct ActivityElapsedTimeView: View {
             return String(format: "%d:%02d:%02d", hours, minutes, seconds)
         }
 
-        return String(format: "%02d:%02d", minutes, seconds)
+        return String(format: "%d:%02d", minutes, seconds)
     }
 }

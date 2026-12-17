@@ -34,7 +34,6 @@ struct ContentView: View {
     @State private var inboundAudioImportError: String?
     @State private var shouldShowFirstLaunchOnboarding = FirstLaunchOnboarding.shouldPresent()
     @State private var compactNavigationPath: [UUID] = []
-    @State private var libraryColumnIsNarrow = false
     #if DEBUG
     @MainActor private static var demoLaunchApplied = false
     #endif
@@ -370,17 +369,13 @@ struct ContentView: View {
         NavigationSplitView(columnVisibility: $splitColumnVisibility) {
             noteLibraryList(
                 usesSplitNavigationSelection: true,
-                opensDetailInCompactStack: false
+                opensDetailInCompactStack: false,
+                showsSidebarSearchField: true
             )
                 .navigationTitle("Voicely")
-                // On the Mac a large title only adds an empty band above the
-                // search field, and collapsing it while scrolling drags the field along.
-                .navigationBarTitleDisplayMode(ProcessInfo.processInfo.isMacCatalystApp ? .inline : .large)
-                .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search recordings")
-                .toolbar {
-                    libraryToolbarContent
-                }
-                .toolbarBackground(.visible, for: .navigationBar)
+                // The sidebar draws its own flat header row (sidebarHeader).
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationSplitViewColumnWidth(min: 340, ideal: 376, max: 420)
                 .sheet(isPresented: $showingSettings) {
                     SettingsView(isRecording: audioService.isRecording)
                         .environmentObject(modelManager)
@@ -404,30 +399,49 @@ struct ContentView: View {
         #endif
     }
 
-    @ToolbarContentBuilder
-    private var libraryToolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .navigationBarLeading) {
+    /// The split layout's sidebar header: settings, sync status, Edit and
+    /// the button that hides the sidebar, as one flat row.
+    private var sidebarHeader: some View {
+        HStack(spacing: 14) {
             Button {
                 showingSettings = true
             } label: {
                 Image(systemName: "gearshape")
-                    .font(.body.weight(.regular))
+                    .font(.system(size: 19))
+                    .foregroundStyle(VoicelyTheme.textPrimary)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
             }
-            .tint(VoicelyTheme.accent)
+            .buttonStyle(.plain)
+            .padding(.leading, -8)
             .accessibilityLabel("Settings")
             .accessibilityIdentifier(AccessibilityIdentifiers.Navigation.settingsButton)
-        }
 
-        ToolbarItem(placement: .principal) {
+            Spacer(minLength: 0)
+
+            EditButton()
+                .font(.system(size: 15, weight: .medium))
+                .tint(VoicelyTheme.accent)
+                .frame(minHeight: 40)
+
+            Button {
+                withAnimation { splitColumnVisibility = .detailOnly }
+            } label: {
+                Image(systemName: "sidebar.left")
+                    .font(.system(size: 17))
+                    .foregroundStyle(VoicelyTheme.accent)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, -8)
+            .accessibilityLabel("Hide Sidebar")
+        }
+        .overlay {
             if cloudManager.isCloudEnabled {
-                SyncStatusView()
+                SyncStatusView(showsCompactLabel: true)
                     .environmentObject(cloudManager)
             }
-        }
-
-        ToolbarItem(placement: .navigationBarTrailing) {
-            EditButton()
-                .tint(VoicelyTheme.accent)
         }
     }
 
@@ -498,9 +512,10 @@ struct ContentView: View {
         usesSplitNavigationSelection: Bool,
         opensDetailInCompactStack: Bool = false,
         showsRecordingControls: Bool = true,
-        showsCustomCompactHeader: Bool = false
+        showsCustomCompactHeader: Bool = false,
+        showsSidebarSearchField: Bool = false
     ) -> some View {
-        let horizontalMargin: CGFloat = showsCustomCompactHeader ? 20 : 12
+        let horizontalMargin: CGFloat = showsCustomCompactHeader ? 20 : 16
         let bottomMargin: CGFloat = showsCustomCompactHeader
             ? compactRecordingOverlayInset
             : (showsRecordingControls ? sidebarRecordingOverlayInset : 16)
@@ -531,6 +546,15 @@ struct ContentView: View {
                                     .padding(.horizontal, 20)
                                     .padding(.bottom, mainScreenStyle == .cards ? 2 : 6)
                             }
+                            if showsSidebarSearchField {
+                                sidebarHeader
+                                    .padding(.horizontal, horizontalMargin)
+                                    .padding(.top, 14)
+                                LibrarySearchBar(text: $searchText, height: 40, cornerRadius: 12)
+                                    .padding(.horizontal, horizontalMargin)
+                                    .padding(.top, 8)
+                                    .padding(.bottom, mainScreenStyle == .cards ? 0 : 4)
+                            }
                             folderBar(horizontalInset: horizontalMargin)
                             transcriptionQueueBar(horizontalInset: horizontalMargin) { noteID in
                                 selectedNoteID = noteID
@@ -545,16 +569,11 @@ struct ContentView: View {
             }
 
             if showsRecordingControls {
-                recordingControlsBar(isNarrow: libraryColumnIsNarrow)
-                    .padding(.horizontal, libraryColumnIsNarrow ? 8 : 16)
+                recordingControlsBar()
+                    .padding(.horizontal, 16)
                     .padding(.bottom, 16)
                     .zIndex(1)
             }
-        }
-        .onGeometryChange(for: Bool.self) { proxy in
-            proxy.size.width < Self.narrowLibraryColumnWidth
-        } action: { isNarrow in
-            libraryColumnIsNarrow = isNarrow
         }
         .background(VoicelyTheme.groupedBackground)
         // Preserve the identifiers on the recording controls and note rows.
@@ -628,19 +647,14 @@ struct ContentView: View {
         }
     }
 
-    /// Below this the recording bar tightens its spacing. iPad sidebars are
-    /// 320 pt or wider, except iPad mini in portrait at 296 pt.
-    private static let narrowLibraryColumnWidth: CGFloat = 310
-
-    private func recordingControlsBar(isNarrow: Bool = false) -> some View {
+    private func recordingControlsBar() -> some View {
         RecordingControls(
             session: recordingSession,
             audioService: audioService,
             transcriptionService: transcriptionService,
             onManageModels: {
                 showingSettings = true
-            },
-            isNarrow: isNarrow
+            }
         )
     }
 
@@ -856,7 +870,13 @@ struct ContentView: View {
             sidebarIsHidden: splitColumnVisibility == .detailOnly,
             searchQuery: NoteSearch.query(searchText),
             recordingBottomClearance: usesCompactRecordingNavigation ? compactRecordingOverlayInset : 20,
-            usesCompactRecordingNavigation: usesCompactRecordingNavigation
+            usesCompactRecordingNavigation: usesCompactRecordingNavigation,
+            folderName: folders.folder(forSlot: note.folderSlot)?.name,
+            moveToFolderMenu: AnyView(moveToFolderMenu(for: note)),
+            onDelete: { deleteNote(note) },
+            onShowSidebar: usesSplitLayout ? {
+                withAnimation { splitColumnVisibility = .all }
+            } : nil
         )
         .environmentObject(transcriptionService)
     }
@@ -1364,14 +1384,20 @@ struct RecordingControls: View {
     @ObservedObject private var englishModel = EnglishModelDownload.shared
     @ObservedObject private var warmUpStatus = ModelWarmUpStatus.shared
     let onManageModels: () -> Void
-    /// iPad mini's portrait sidebar (296 pt) leaves too little room at the
-    /// usual spacing: the waveform shrank to two bars and the language name was cut.
-    var isNarrow = false
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var timerSheetRequest: RecordingTimerSheetRequest?
+    /// Set from the bar's own width, not the device: an iPad sidebar, iPad
+    /// split view and a narrow Mac window all give it less than 340 pt.
+    @State private var isNarrow = false
 
-    private var itemSpacing: CGFloat { isNarrow ? 6 : 10 }
-    private var pillPadding: CGFloat { isNarrow ? 8 : 12 }
+    /// Below this width the bar drops the "Language" caption and steps its buttons down a size.
+    static let narrowWidth: CGFloat = 340
+
+    private var itemSpacing: CGFloat { 8 }
+    private var pillPadding: CGFloat { isNarrow ? 10 : 12 }
+    private var sideButtonSize: CGFloat { isNarrow ? 44 : 48 }
+    private var mainButtonSize: CGFloat { isNarrow ? 52 : 56 }
 
     private var controlPhase: RecordingControlPhase {
         session.controlPhase
@@ -1401,19 +1427,19 @@ struct RecordingControls: View {
     /// once, and the dot stays orange until the ones this choice needs are done.
     private var statusTint: Color {
         if audioService.microphonePermission == .denied { return .orange }
-        let ready: Color = warmUpStatus.pending.contains(.speakers) ? .orange : .green
+        let ready: Color = warmUpStatus.pending.contains(.speakers) ? .orange : VoicelyTheme.barReady
         // English goes to Parakeet, which loads when a recording needs it;
         // until it is on the device, Qwen3-ASR takes its work.
         if nextRecordingLanguageName != nil && englishModel.isReady {
             return warmUpStatus.pending.contains(.parakeet) ? .orange : ready
         }
-        guard let modelManager else { return .secondary }
+        guard let modelManager else { return VoicelyTheme.barSecondary }
         switch modelManager.modelState {
         case .loaded: return ready
         case .loading, .prewarming: return .orange
         case .unloaded:
             // A model that loads when needed is ready all the same.
-            return transcriptionService.loadsQwenOnDemand && modelManager.errorMessage == nil ? ready : .secondary
+            return transcriptionService.loadsQwenOnDemand && modelManager.errorMessage == nil ? ready : VoicelyTheme.barSecondary
         }
     }
 
@@ -1432,10 +1458,17 @@ struct RecordingControls: View {
                 idleLayout
             }
         }
-        .padding(8)
+        .padding(.vertical, 8)
+        .padding(.trailing, 8)
+        .padding(.leading, controlPhase == .recording ? (isNarrow ? 14 : 18) : 8)
         .background(recordingControlBackground)
         .overlay(recordingControlBorder)
-        .shadow(color: Color.black.opacity(0.24), radius: 18, x: 0, y: 10)
+        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.55 : 0.26), radius: 20, x: 0, y: 18)
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.size.width < Self.narrowWidth
+        } action: { narrow in
+            isNarrow = narrow
+        }
         .animation(.spring(response: 0.25, dampingFraction: 0.85), value: controlPhase)
         .animation(.spring(response: 0.25, dampingFraction: 0.85), value: audioService.isPaused)
         .onAppear {
@@ -1507,26 +1540,28 @@ struct RecordingControls: View {
                     onManageModels()
                 }
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: isNarrow ? 8 : 10) {
                     Circle()
                         .fill(statusTint)
                         .frame(width: 8, height: 8)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Language")
-                            .font(.system(size: 11))
-                            .foregroundStyle(VoicelyTheme.barSecondary)
-                        Text(SpeechLanguageCopy.shortName(for: nextRecordingLanguageKey))
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(VoicelyTheme.barText)
-                            .lineLimit(1)
+                    if isNarrow {
+                        languageNameText
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Language")
+                                .font(.system(size: 11))
+                                .foregroundStyle(VoicelyTheme.barSecondary)
+                                .lineLimit(1)
+                            languageNameText
+                        }
                     }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(VoicelyTheme.barSecondary)
                 }
                 .padding(.horizontal, pillPadding)
-                .frame(height: 48)
+                .frame(height: sideButtonSize)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -1537,12 +1572,23 @@ struct RecordingControls: View {
             .accessibilityIdentifier(AccessibilityIdentifiers.Library.recordingModelPickerButton)
 
             timerMenu(isRecording: false)
+                .layoutPriority(1)
             recordButton
+                .layoutPriority(1)
         }
     }
 
+    /// One line, cut at the end when it does not fit; never wraps.
+    private var languageNameText: some View {
+        Text(SpeechLanguageCopy.shortName(for: nextRecordingLanguageKey))
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(VoicelyTheme.barText)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
     private func timerMenu(isRecording: Bool) -> some View {
-        RecordingTimerMenu(session: session, isRecording: isRecording) { request in
+        RecordingTimerMenu(session: session, isRecording: isRecording, diameter: sideButtonSize) { request in
             timerSheetRequest = request
         }
         .equatable()
@@ -1565,16 +1611,16 @@ struct RecordingControls: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, pillPadding)
-            .frame(height: 48)
+            .frame(height: sideButtonSize)
             .frame(maxWidth: .infinity)
 
-            Capsule()
+            Circle()
                 .fill(VoicelyTheme.barPill.opacity(0.45))
-                .frame(width: 84, height: 52)
+                .frame(width: mainButtonSize, height: mainButtonSize)
                 .overlay {
-                    Image(systemName: "mic.fill")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(VoicelyTheme.barPillText.opacity(0.65))
+                    Circle()
+                        .fill(VoicelyTheme.recordKeyDot.opacity(0.6))
+                        .frame(width: 20, height: 20)
                 }
         }
         .accessibilityLabel("Starting recording")
@@ -1676,46 +1722,46 @@ struct RecordingControls: View {
     }
 
     private var recordingButtonsRow: some View {
-        HStack(spacing: isNarrow ? 6 : 8) {
-            HStack(spacing: 8) {
-                PulsingRecordDot(isPaused: audioService.isPaused, size: 9)
+        HStack(spacing: 8) {
+            PulsingRecordDot(isPaused: audioService.isPaused, size: 8)
 
-                AudioWaveformView(
-                    isAnimating: audioService.isRecording && !audioService.isPaused,
-                    audioService: audioService,
-                    barColor: VoicelyTheme.waveform
-                )
-                .frame(height: 26)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            AudioWaveformView(
+                isAnimating: audioService.isRecording && !audioService.isPaused,
+                audioService: audioService,
+                barColor: VoicelyTheme.waveform
+            )
+            .frame(height: 32)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
 
-                RecordingClockReader(clock: audioService.clock) { elapsed in
-                    Text(formatDuration(elapsed))
-                        .font(.system(size: 15, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(VoicelyTheme.barText)
-                        // The waveform gives up width first; the clock never wraps.
-                        .fixedSize()
-                }
+            RecordingClockReader(clock: audioService.clock) { elapsed in
+                Text(formatDuration(elapsed))
+                    .font(.system(size: 15, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(VoicelyTheme.barText)
+                    // The waveform gives up width first; the clock never wraps.
+                    .fixedSize()
             }
-            .padding(.leading, isNarrow ? 6 : 10)
-            .padding(.trailing, 4)
-            .frame(maxWidth: .infinity)
+            .layoutPriority(1)
 
             Button(action: { session.togglePauseResume() }) {
                 Image(systemName: audioService.isPaused ? "play.fill" : "pause.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(VoicelyTheme.barText)
-                    .frame(width: 48, height: 48)
+                    .frame(width: sideButtonSize, height: sideButtonSize)
                     .background(VoicelyTheme.barPauseFill, in: Circle())
             }
             .buttonStyle(.plain)
+            .layoutPriority(1)
             .accessibilityLabel(audioService.isPaused ? "Resume" : "Pause")
             .accessibilityIdentifier(AccessibilityIdentifiers.Library.pauseRecordingButton)
 
             timerMenu(isRecording: true)
+                .layoutPriority(1)
             // Stop is held off for the first second. Nothing else redraws
             // these controls as time passes, so the clock does it.
             RecordingClockReader(clock: audioService.clock) { _ in stopButton }
+                .layoutPriority(1)
         }
     }
 
@@ -1724,43 +1770,37 @@ struct RecordingControls: View {
         // spot, and a user who turned the microphone off is told where to turn it on.
         let microphoneOff = audioService.microphonePermission == .denied
         return Button(action: { session.startRecording() }) {
-            HStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .fill(microphoneOff ? VoicelyTheme.barSecondary.opacity(0.6) : VoicelyTheme.barPill)
                 if microphoneOff {
                     Image(systemName: "mic.slash.fill")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(VoicelyTheme.barPillText.opacity(0.75))
                 } else {
                     Circle()
-                        .fill(VoicelyTheme.record)
-                        .frame(width: 10, height: 10)
+                        .fill(VoicelyTheme.recordKeyDot)
+                        .frame(width: 20, height: 20)
                 }
-                Text("Record")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(VoicelyTheme.barPillText)
-                    .lineLimit(1)
             }
-            .padding(.horizontal, isNarrow ? 12 : 18)
-            .frame(height: 52)
-            .background(
-                Capsule()
-                    .fill(microphoneOff ? VoicelyTheme.barSecondary.opacity(0.6) : VoicelyTheme.barPill)
-            )
+            .frame(width: mainButtonSize, height: mainButtonSize)
+            .contentShape(Circle())
             .accessibilityIdentifier(AccessibilityIdentifiers.Library.recordButton)
         }
         .buttonStyle(.plain)
         .disabled(session.isStartingRecording)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Record")
+        .accessibilityLabel("Start Recording")
         .accessibilityHint(microphoneOff ? "Microphone access is off" : "")
         .accessibilityIdentifier(AccessibilityIdentifiers.Library.recordButton)
     }
 
     private var stopButton: some View {
         Button(action: { session.stopRecording() }) {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
                 .fill(Color.white)
-                .frame(width: 16, height: 16)
-                .frame(width: 52, height: 52)
+                .frame(width: 13, height: 13)
+                .frame(width: mainButtonSize, height: mainButtonSize)
                 .background(Circle().fill(VoicelyTheme.record))
         }
         .buttonStyle(.plain)
@@ -1804,9 +1844,16 @@ struct VoiceNoteDetailView: View {
     var searchQuery = ""
     var recordingBottomClearance: CGFloat = 108
     var usesCompactRecordingNavigation = false
+    /// The wide layout's folder tag and "More" menu actions, which belong to the library.
+    var folderName: String? = nil
+    var moveToFolderMenu: AnyView? = nil
+    var onDelete: (() -> Void)? = nil
+    /// Shown in the wide layout's top bar while the sidebar is hidden.
+    var onShowSidebar: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @AppStorage(MainScreenStyle.storageKey) private var mainScreenStyle: MainScreenStyle = .cards
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var transcriptionService: TranscriptionService
     @State private var speakerPresentation: SpeakerTranscriptPresentation?
     @State private var speakerPlaybackTimeline: SpeakerPlaybackTimeline?
@@ -1836,6 +1883,9 @@ struct VoiceNoteDetailView: View {
     @State private var loadedAudioSelection: AudioPlaybackSelection?
     @State private var isScrubbingWaveform = false
     @State private var playerCardReachedTop = false
+    /// The wide layout's top bar shows the title once the page title scrolls under it.
+    @State private var wideTitleScrolledAway = false
+    @State private var showingDeleteConfirmation = false
     @State private var searchMatches: [NSRange] = []
     @State private var currentSearchMatch = 0
     @State private var searchJump = 0
@@ -2131,6 +2181,11 @@ struct VoiceNoteDetailView: View {
                 .accessibilityIdentifier("SpeakerLabelsMenu")
             }
         }
+        speakerLabelingError
+    }
+
+    @ViewBuilder
+    private var speakerLabelingError: some View {
         if speakerLabelsRemovalFailed {
             Label("The speaker labels could not be saved. Your transcript is unchanged.",
                   systemImage: "exclamationmark.triangle")
@@ -2479,6 +2534,8 @@ struct VoiceNoteDetailView: View {
                 )
                 .padding(.top, recordingStatusBarClearance(in: geometry))
             }
+        } else if showsWideFinishedLayout {
+            wideDetailPage
         } else {
             finishedDetailScrollView
         }
@@ -2534,6 +2591,519 @@ struct VoiceNoteDetailView: View {
                 .padding(.bottom, 12)
             }
         }
+    }
+
+    // MARK: - Wide layout (iPad, Mac)
+
+    private static let wideColumnWidth: CGFloat = 680
+    private static let wideSidePadding: CGFloat = 24
+    private static let widePageSpace = "WideNoteDetailPage"
+
+    private var showsWidePlayerBar: Bool {
+        shouldShowAudioPlayerCard || isPreparingAudio
+    }
+
+    private static let widePageEndID = "WidePageEnd"
+
+    private var wideDetailPage: some View {
+        VStack(spacing: 0) {
+            wideTopBar
+            ZStack(alignment: .bottom) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            wideColumnContent
+                                .frame(maxWidth: Self.wideColumnWidth, alignment: .leading)
+                                .padding(.horizontal, Self.wideSidePadding)
+                                .frame(maxWidth: .infinity)
+                                .padding(.bottom, showsWidePlayerBar ? 100 : 24)
+                            Color.clear
+                                .frame(height: 0)
+                                .id(Self.widePageEndID)
+                        }
+                    }
+                    #if DEBUG
+                    .task(id: note.id) {
+                        // Screenshot launches can open a note at its end.
+                        guard AppRuntime.isDemoMode,
+                              ProcessInfo.processInfo.environment["VOICELY_DEMO_SCROLL_END"] == "1" else { return }
+                        try? await Task.sleep(for: .seconds(1.5))
+                        proxy.scrollTo(Self.widePageEndID, anchor: .bottom)
+                    }
+                    #endif
+                }
+                .modifier(TopScrollEdgeEffectHidden(isHidden: true))
+                .coordinateSpace(name: Self.widePageSpace)
+
+                if showsWidePlayerBar {
+                    // The transcript fades out under the player instead of meeting it at a hard edge.
+                    // It reaches 40 points past the bottom edge, over the home indicator's inset.
+                    LinearGradient(
+                        stops: [
+                            .init(color: VoicelyTheme.surface.opacity(0), location: 0),
+                            .init(color: VoicelyTheme.surface, location: 0.4),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 150)
+                    .offset(y: 40)
+                    .allowsHitTesting(false)
+
+                    widePlayerBar
+                        .padding(.horizontal, Self.wideSidePadding)
+                        .padding(.bottom, 16)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if !isChoosingTrim, !searchQuery.isEmpty, !isEditing, !searchMatches.isEmpty || titleMatchesSearch {
+                    SearchMatchBar(
+                        current: currentSearchMatch,
+                        count: searchMatches.count,
+                        isCapped: searchMatches.count >= NoteSearch.matchLimit,
+                        onStep: stepSearchMatch(by:)
+                    )
+                    .padding(.bottom, showsWidePlayerBar ? 16 + 60 + 12 : 12)
+                }
+            }
+        }
+        .background(VoicelyTheme.surface)
+        .confirmationDialog(
+            "Delete This Recording?",
+            isPresented: $showingDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) { onDelete?() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The recording and its transcript will be deleted.")
+        }
+    }
+
+    private var wideTopBar: some View {
+        ZStack {
+            if wideTitleScrolledAway {
+                Text(note.displayTitle)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(VoicelyTheme.textPrimary)
+                    .lineLimit(1)
+                    // Clear of the round buttons on both sides.
+                    .padding(.horizontal, 180)
+                    .transition(.opacity)
+            }
+
+            HStack(spacing: 10) {
+                if sidebarIsHidden, let onShowSidebar {
+                    wideBarButton(systemImage: "sidebar.leading", label: "Show Sidebar", action: onShowSidebar)
+                }
+                Spacer(minLength: 0)
+                if isEditing {
+                    Button(action: toggleEdit) {
+                        Text("Done")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(VoicelyTheme.onColor)
+                            .padding(.horizontal, 16)
+                            .frame(height: 40)
+                            .background(Capsule().fill(VoicelyTheme.accent))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.editButton)
+                }
+                wideBarButton(
+                    systemImage: copyConfirmVisible ? "checkmark" : "doc.on.doc",
+                    label: "Copy Transcript",
+                    tint: copyConfirmVisible ? VoicelyTheme.accent : VoicelyTheme.textPrimary,
+                    action: copyTranscription
+                )
+                .disabled(note.transcription.isEmpty)
+                .accessibilityIdentifier(AccessibilityIdentifiers.Detail.copyTranscriptionButton)
+
+                wideBarButton(systemImage: "square.and.arrow.up", label: "Share Transcript", action: shareTranscription)
+                    .disabled(note.transcription.isEmpty)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.shareTranscriptionButton)
+
+                wideMoreMenu
+            }
+            .padding(.horizontal, Self.wideSidePadding)
+        }
+        .frame(height: 60)
+        .frame(maxWidth: .infinity)
+        .background(VoicelyTheme.surface)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(VoicelyTheme.border)
+                .frame(height: 1)
+                .opacity(wideTitleScrolledAway ? 1 : 0)
+        }
+        .animation(.easeOut(duration: 0.15), value: wideTitleScrolledAway)
+    }
+
+    private func wideBarCircle(systemImage: String, tint: Color = VoicelyTheme.textPrimary) -> some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 16, weight: .regular))
+            .foregroundStyle(tint)
+            .frame(width: 40, height: 40)
+            .background(Circle().fill(VoicelyTheme.background))
+            .overlay(Circle().strokeBorder(VoicelyTheme.border, lineWidth: 1))
+            .contentShape(Circle())
+    }
+
+    private func wideBarButton(
+        systemImage: String,
+        label: LocalizedStringKey,
+        tint: Color = VoicelyTheme.textPrimary,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            wideBarCircle(systemImage: systemImage, tint: tint)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var wideMoreMenu: some View {
+        Menu {
+            Button(action: toggleEdit) {
+                Label(isEditing ? "Done" : "Edit Text", systemImage: isEditing ? "checkmark" : "pencil")
+            }
+            .disabled(isEditLocked)
+
+            if let moveToFolderMenu {
+                moveToFolderMenu
+            }
+
+            wideTranscriptionActions
+
+            if speakerPresentation != nil, !isEditing {
+                Menu {
+                    Button("Edit Speaker Names", action: editSpeakerNames)
+                        .disabled(!canEditSpeakerNames)
+                        .accessibilityIdentifier("EditSpeakerNames")
+                    Button("Remove Speaker Labels", role: .destructive, action: removeSpeakerLabels)
+                } label: {
+                    Label("Speaker Labels", systemImage: "person.2.wave.2")
+                }
+                .accessibilityIdentifier("SpeakerLabelsMenu")
+            }
+
+            if !note.transcription.isEmpty, !isTranscribingHere {
+                Section {
+                    Text(note.transcriptionModelDisplayName ?? String(localized: "Model Unknown"))
+                    if let computeLabel = note.transcriptionComputeBadgeLabel {
+                        Text(computeLabel)
+                    }
+                    if let speedLabel = note.averageTranscriptionSpeedLabel {
+                        Text(speedLabel)
+                    }
+                }
+            }
+
+            if onDelete != nil {
+                Section {
+                    Button(role: .destructive) {
+                        showingDeleteConfirmation = true
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                    .disabled(isRecordingInProgress)
+                }
+            }
+        } label: {
+            wideBarCircle(systemImage: "ellipsis")
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("NoteMoreMenu")
+    }
+
+    /// Transcribe, take over or re-transcribe, as the transcript's header offered them.
+    @ViewBuilder
+    private var wideTranscriptionActions: some View {
+        let isBlocked = !hasTranscribableAudio || isEditing || isTranscribingHere || isTrimming
+            || (isRemoteTranscribing && !shouldShowTakeOverAction)
+        if shouldShowTakeOverAction {
+            Button {
+                requestTranscription(takeOver: true)
+            } label: {
+                Label("Take over", systemImage: "arrow.triangle.branch")
+            }
+            .disabled(isBlocked)
+            .accessibilityIdentifier(AccessibilityIdentifiers.Detail.takeOverTranscriptionButton)
+        } else if note.transcription.isEmpty {
+            if !shouldShowPrimaryTranscribeActionInBody && !isTranscribingHere {
+                Button {
+                    requestTranscription()
+                } label: {
+                    Label("Transcribe", systemImage: "wand.and.stars")
+                }
+                .disabled(isBlocked)
+                .accessibilityIdentifier(AccessibilityIdentifiers.Detail.transcribeButton)
+            }
+        } else if !isTranscribingHere {
+            Section(retranscribeModelHint ?? "") {
+                Button {
+                    showingRetranscribeConfirmation = true
+                } label: {
+                    Label("Re-transcribe", systemImage: "arrow.clockwise")
+                }
+                .disabled(isBlocked)
+                .accessibilityIdentifier(AccessibilityIdentifiers.Detail.retranscribeButton)
+            }
+        }
+    }
+
+    private var wideSpeakerCount: Int {
+        Set(note.speakerTranscript?.units.compactMap(\.speaker) ?? []).count
+    }
+
+    private var wideHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if isEditing {
+                TextField("Note title", text: $editedTitle)
+                    .font(VoicelyTypography.serifFont(size: 30, weight: .bold))
+                    .textFieldStyle(.plain)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.title)
+            } else {
+                Text(searchQuery.isEmpty
+                     ? AttributedString(note.displayTitle)
+                     : NoteSearch.highlighted(note.displayTitle, ranges: NoteSearch.ranges(of: searchQuery, in: note.displayTitle)))
+                    .font(VoicelyTypography.serifFont(size: 30, weight: .bold))
+                    .foregroundStyle(VoicelyTheme.textPrimary)
+                    .lineLimit(3)
+                    .lineSpacing(2)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.title)
+            }
+
+            HStack(spacing: 10) {
+                Text(note.timestamp.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
+                if let duration = note.knownDuration {
+                    Text(verbatim: "·")
+                    Text(NoteRowDuration.display(duration))
+                        .monospacedDigit()
+                }
+                if wideSpeakerCount > 1 {
+                    Text(verbatim: "·")
+                    Text("\(wideSpeakerCount) speakers")
+                }
+                if let folderName {
+                    Text(folderName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(VoicelyTheme.accent)
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .background(Capsule().fill(VoicelyTheme.accentSoft))
+                }
+            }
+            .font(.system(size: 14))
+            .foregroundStyle(VoicelyTheme.textSecondary)
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(AccessibilityIdentifiers.Detail.metadata)
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(VoicelyTheme.border)
+                .frame(height: 1)
+        }
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.frame(in: .named(Self.widePageSpace)).minY < -40
+        } action: { scrolledAway in
+            wideTitleScrolledAway = scrolledAway
+        }
+    }
+
+    private var showsEndOfRecordingMarker: Bool {
+        hasVisibleTranscript && !isTranscribingHere && !isEditing && note.knownDuration != nil
+    }
+
+    private var wideColumnContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            wideHeader
+
+            VStack(alignment: .leading, spacing: 12) {
+                trimUndoRow
+                if !audioPlayer.isPreparingAudio, let message = audioPlayer.playbackStatusMessage {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(VoicelyTheme.textSecondary)
+                }
+                speakerLabelingError
+                if shouldShowComputeTelemetry {
+                    TranscriptionTelemetryCard(
+                        noteID: note.id,
+                        telemetryState: transcriptionService.telemetryState,
+                        fallbackSnapshot: fallbackTelemetrySnapshot
+                    )
+                }
+                transcriptionBody
+            }
+            .padding(.top, 18)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(AccessibilityIdentifiers.Detail.transcriptionBody)
+
+            if showsEndOfRecordingMarker, let duration = note.knownDuration {
+                Text("End of recording · \(NoteRowDuration.display(duration))")
+                    .font(.system(size: 12))
+                    .foregroundStyle(VoicelyTheme.textSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 28)
+            }
+        }
+        .onChange(of: SearchTarget(noteID: note.id, query: searchQuery), initial: true) { _, _ in
+            findSearchMatches(jumpToFirst: true)
+        }
+        .onChange(of: note.transcription) { _, _ in
+            findSearchMatches(jumpToFirst: false)
+        }
+        .onChange(of: speakerPresentationInput, initial: true) { old, new in
+            if old.noteID != new.noteID {
+                speakerNameEditRequest = nil
+                speakerRenameError = nil
+                speakerLabelsRemovalFailed = false
+            }
+            refreshSpeakerPresentation(input: new)
+        }
+    }
+
+    private var widePlayerBar: some View {
+        Group {
+            if isPreparingAudio || audioPlayer.isPreparingAudio {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(audioPlayer.playbackStatusMessage ?? String(localized: "Preparing audio…"))
+                        .font(.footnote)
+                        .foregroundStyle(VoicelyTheme.textSecondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                HStack(spacing: 6) {
+                    Button(action: { audioPlayer.togglePlayPause() }) {
+                        Image(systemName: audioPlayer.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(VoicelyTheme.onColor)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(VoicelyTheme.accent))
+                    }
+                    .buttonStyle(.plain)
+                    // Playing would take the shared audio session from the microphone.
+                    .disabled(audioService.isRecording && !audioPlayer.isPlaying)
+                    .accessibilityLabel(audioPlayer.isPlaying ? "Pause" : "Play")
+                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.playButton)
+
+                    widePlayerIconButton(systemImage: "gobackward.15", label: "Back 15 Seconds") {
+                        audioPlayer.seekBackward(seconds: 15)
+                    }
+                    widePlayerIconButton(systemImage: "goforward.15", label: "Forward 15 Seconds") {
+                        audioPlayer.seekForward(seconds: 15)
+                    }
+
+                    Text(NoteRowDuration.display(audioPlayer.currentTime))
+                        .font(.system(size: 13))
+                        .monospacedDigit()
+                        .foregroundStyle(VoicelyTheme.textPrimary)
+                        .lineLimit(1)
+                        .frame(minWidth: 38, alignment: .trailing)
+                        .fixedSize()
+
+                    GeometryReader { geo in
+                        WaveformBars(
+                            seed: waveformSeed,
+                            progress: waveformProgress,
+                            levels: audioPlayer.waveformLevels,
+                            barCount: max(8, Int((geo.size.width + 2) / 5)),
+                            activeTint: VoicelyTheme.accent,
+                            inactiveTint: VoicelyTheme.track,
+                            height: 28,
+                            barSpacing: 2,
+                            solidColors: true,
+                            onSeek: { ratio in
+                                audioPlayer.seek(to: ratio * max(audioPlayer.duration, 0))
+                            },
+                            onScrubbingChanged: { isScrubbingWaveform = $0 }
+                        )
+                    }
+                    .frame(height: 28)
+                    .padding(.horizontal, 6)
+
+                    Text(AudioDurationMetadata.known(audioPlayer.duration).map(NoteRowDuration.display) ?? "—")
+                        .font(.system(size: 13))
+                        .monospacedDigit()
+                        .foregroundStyle(VoicelyTheme.textSecondary)
+                        .lineLimit(1)
+                        .frame(minWidth: 38, alignment: .leading)
+                        .fixedSize()
+
+                    Button(action: cyclePlaybackRate) {
+                        Text(String(format: "%.2g×", audioPlayer.playbackRate))
+                            .font(.system(size: 13, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(VoicelyTheme.textPrimary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .frame(height: 30)
+                            .background(Capsule().fill(VoicelyTheme.background))
+                            .fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 4)
+                    .accessibilityLabel("Playback Speed")
+                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.playbackRateButton)
+
+                    if canTrim || isChoosingTrim {
+                        Button(action: { isChoosingTrim ? endChoosingTrim() : beginChoosingTrim() }) {
+                            Image(systemName: "scissors")
+                                .font(.system(size: 17, weight: .regular))
+                                .foregroundStyle(isChoosingTrim ? VoicelyTheme.onColor : VoicelyTheme.textPrimary)
+                                .frame(width: 36, height: 36)
+                                .background(Circle().fill(isChoosingTrim ? VoicelyTheme.accent : Color.clear))
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isTrimming)
+                        .help("Trim Recording")
+                        .accessibilityLabel("Trim Recording")
+                        .accessibilityIdentifier("TrimRecordingButton")
+                    }
+                }
+            }
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 10)
+        .frame(height: 60)
+        .frame(maxWidth: Self.wideColumnWidth)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(VoicelyTheme.floatingSurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(VoicelyTheme.floatingBorder, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.45 : 0.10), radius: 14, x: 0, y: 10)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityIdentifiers.Detail.audioPlayerCard)
+    }
+
+    private func widePlayerIconButton(
+        systemImage: String,
+        label: LocalizedStringKey,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 19, weight: .regular))
+                .foregroundStyle(VoicelyTheme.textPrimary)
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private var detailPage: some View {
@@ -2871,7 +3441,15 @@ struct VoiceNoteDetailView: View {
     /// With the sidebar open the Mac's navigation bar over the note is empty, so
     /// the page takes its place. Otherwise it holds buttons and stays.
     private var hidesNavigationBar: Bool {
-        usesInlineRecordingHeader || (ProcessInfo.processInfo.isMacCatalystApp && !sidebarIsHidden)
+        usesInlineRecordingHeader
+            || showsWideFinishedLayout
+            || (ProcessInfo.processInfo.isMacCatalystApp && !sidebarIsHidden)
+    }
+
+    /// iPad and Mac: a fixed top bar with copy and share, the transcript in a
+    /// 680 pt column, and a one-line player along the bottom.
+    private var showsWideFinishedLayout: Bool {
+        !usesCompactDetailLayout && !(isRecordingInProgress && !isEditing)
     }
 
     /// Takes over from the card at the moment its content reaches
@@ -3205,6 +3783,10 @@ struct VoiceNoteDetailView: View {
         }
     }
 
+    private var transcriptTypography: TranscriptTypography {
+        showsWideFinishedLayout ? .reading : .standard
+    }
+
     @ViewBuilder
     private var transcriptionBody: some View {
         // Canonical text stays independent of the retry status and partial preview.
@@ -3487,7 +4069,8 @@ struct VoiceNoteDetailView: View {
                     guard shouldShowAudioPlayerCard else { return }
                     audioPlayer.seek(to: time)
                     audioPlayer.play()
-                }
+                },
+                typography: transcriptTypography
             )
             .id(note.id)
             .padding(.top, 12)
@@ -3512,7 +4095,8 @@ struct VoiceNoteDetailView: View {
                 onSeek: { time in
                     audioPlayer.seek(to: time)
                     audioPlayer.play()
-                }
+                },
+                typography: transcriptTypography
             )
             .frame(maxWidth: .infinity, alignment: .leading)
         } else if !searchMatches.isEmpty {
@@ -3878,7 +4462,7 @@ struct AudioWaveformView: View {
     // the TimelineView cadence, so service publishes don't re-render this view.
     let audioService: AudioRecordingService
     var barColor: Color = VoicelyTheme.waveform
-    @State private var waveHeights: [CGFloat] = Array(repeating: 0.2, count: 22)
+    @State private var waveHeights: [CGFloat] = Array(repeating: 0.2, count: 24)
     @State private var smoothedLevel: Float = 0
 
     var body: some View {
@@ -3896,8 +4480,8 @@ struct AudioWaveformView: View {
         }
     }
 
-    private static let barWidth: CGFloat = 2
-    private static let barSpacing: CGFloat = 1.5
+    private static let barWidth: CGFloat = 3
+    private static let barSpacing: CGFloat = 3
 
     /// Draws only the newest bars that fit. With all 22 the bars need 75 pt,
     /// which pushed the recording bar past an iPad mini's 320 pt sidebar and
@@ -3908,7 +4492,7 @@ struct AudioWaveformView: View {
             let shown = max(0, min(waveHeights.count, fitting))
             HStack(alignment: .center, spacing: Self.barSpacing) {
                 ForEach((waveHeights.count - shown)..<waveHeights.count, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 1, style: .continuous)
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                         .fill(barColor)
                         .frame(width: Self.barWidth)
                         .scaleEffect(y: waveHeights[index], anchor: .center)

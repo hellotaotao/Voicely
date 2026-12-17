@@ -38,6 +38,8 @@ enum DemoLibrary {
         var recordingSeconds: Double?
         /// Names for the speaker numbers below, keyed by the number as a string.
         var speakerNames: [String: String]?
+        /// Shows the note as a transcription that failed, with no text.
+        var failed: Bool?
         var sentences: [Sentence]
     }
 
@@ -95,6 +97,10 @@ enum DemoLibrary {
                 }
                 note.isTranscribing = true
                 recordingElapsedSeconds = elapsed
+            } else if item.failed == true {
+                note.duration = item.durationSeconds ?? 0
+                note.completeTranscription()
+                note.transcriptionOutcome = .failed
             } else {
                 note.duration = item.durationSeconds ?? item.sentences.last?.end ?? 0
                 note.setTranscript(text, spans: spans)

@@ -96,6 +96,8 @@ def main() -> None:
         else:
             entry["durationSeconds"] = note["durationSeconds"]
             entry["sentences"] = [{"text": sentence["text"]} for sentence in note["sentences"]]
+        if note.get("failed"):
+            entry["failed"] = True
         notes.append(entry)
 
     library = {"folders": source["folders"], "notes": notes}

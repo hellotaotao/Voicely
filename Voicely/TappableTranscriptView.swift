@@ -15,6 +15,17 @@ import UIKit
 /// Backed by `UITextView`/TextKit because long recordings hold tens of
 /// thousands of characters: one attributed string with an in-place highlight
 /// stays cheap where thousands of SwiftUI views would not.
+/// Line spacing and speaker-name size of the transcript text.
+struct TranscriptTypography: Equatable {
+    var lineSpacing: CGFloat
+    /// Nil keeps the bold subheadline text style.
+    var headingPointSize: CGFloat?
+
+    static let standard = TranscriptTypography(lineSpacing: 6, headingPointSize: nil)
+    /// The wide page (iPad, Mac): looser lines and smaller names, for long reading.
+    static let reading = TranscriptTypography(lineSpacing: 9, headingPointSize: 14)
+}
+
 struct TappableTranscriptView: UIViewRepresentable {
     @Environment(\.locale) private var locale
 
@@ -51,6 +62,7 @@ struct TappableTranscriptView: UIViewRepresentable {
     /// of the sentence under it instead of seeking.
     var onPickTrimTime: ((TimeInterval) -> Void)?
     var onSeek: (TimeInterval) -> Void
+    var typography: TranscriptTypography = .standard
 
     func makeCoordinator() -> Coordinator { Coordinator(onSeek: onSeek) }
 
@@ -93,6 +105,7 @@ struct TappableTranscriptView: UIViewRepresentable {
         context.coordinator.onCutHover = onCutHover
         context.coordinator.onCutPreview = onCutPreview
         context.coordinator.onCutRemove = onCutRemove
+        context.coordinator.typography = typography
         context.coordinator.apply(text: text, spans: spans, speakerPresentation: speakerPresentation,
                                   trimmedRange: trimmedRange, cutLines: cutLines, locale: locale, currentTime: currentTime,
                                   followsPlayback: followsPlayback)
@@ -166,6 +179,8 @@ struct TappableTranscriptView: UIViewRepresentable {
             let editor: TranscriptSpeakerInlineEditor
         }
         private var renameEnabled = false
+        var typography = TranscriptTypography.standard
+        private var builtTypography: TranscriptTypography?
         private var renameControls: [RenameControl] = []
         private var activeRename: ActiveRename?
         private var needsRenameLayout = false
@@ -200,7 +215,8 @@ struct TappableTranscriptView: UIViewRepresentable {
             let cutLinesChanged = cutLines != builtCutLines || (!cutLines.isEmpty && locale != cutLocale)
             if cutLinesChanged { replaceCutControls(cutLines, locale: locale) }
             if displayText != builtText || spans != builtSpans || speakerPresentation != builtSpeakers
-                || canRename != renameEnabled || trimmedRange != builtTrim || cutLinesChanged {
+                || canRename != renameEnabled || trimmedRange != builtTrim || cutLinesChanged
+                || typography != builtTypography {
                 cancelSpeakerRename()
                 renameEnabled = canRename
                 rebuild(text: displayText, spans: spans, speakerPresentation: speakerPresentation,
@@ -352,17 +368,24 @@ struct TappableTranscriptView: UIViewRepresentable {
 
         private func rebuild(text: String, spans: [TranscriptSpan], speakerPresentation: SpeakerTranscriptPresentation?,
                              trimmedRange: NSRange?, in textView: UITextView) {
+            builtTypography = typography
             let paragraph = NSMutableParagraphStyle()
-            paragraph.lineSpacing = 6
+            paragraph.lineSpacing = typography.lineSpacing
             let formatted = NSMutableAttributedString(string: text, attributes: [
                 .font: UIFont.preferredFont(forTextStyle: .body),
                 .foregroundColor: UIColor.label,
                 .paragraphStyle: paragraph
             ])
             let caption = UIFont.preferredFont(forTextStyle: .subheadline)
-            let headingFont = caption.fontDescriptor.withSymbolicTraits(.traitBold).map {
-                UIFont(descriptor: $0, size: caption.pointSize)
-            } ?? caption
+            let headingFont: UIFont
+            if let size = typography.headingPointSize {
+                headingFont = UIFontMetrics(forTextStyle: .subheadline)
+                    .scaledFont(for: .systemFont(ofSize: size, weight: .semibold))
+            } else {
+                headingFont = caption.fontDescriptor.withSymbolicTraits(.traitBold).map {
+                    UIFont(descriptor: $0, size: caption.pointSize)
+                } ?? caption
+            }
             for range in speakerPresentation?.inlineUncertainRanges ?? [] {
                 formatted.addAttribute(.foregroundColor, value: UIColor.systemOrange, range: range)
             }

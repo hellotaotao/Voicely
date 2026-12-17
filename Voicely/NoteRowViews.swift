@@ -47,10 +47,6 @@ struct VoiceNoteRow: View {
     private var isRecordingInProgress: Bool { recordingPhase.isRecording }
     private var isFinalizingTranscription: Bool { recordingPhase.isFinalizing }
 
-    private var speakerSummary: NoteSpeakerSummary {
-        NoteSpeakerSummary.from(note: note)
-    }
-
     private var progressPercent: Int {
         Int((max(0, min(1, localProgress)) * 100).rounded())
     }
@@ -137,13 +133,16 @@ struct VoiceNoteRow: View {
 
     // MARK: - Cards style
 
+    private var isFailed: Bool {
+        note.transcriptionOutcome == .failed && !hasVisibleTranscript
+    }
+
     private var cardBody: some View {
-        let summary = speakerSummary
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 titleText
                     .font(VoicelyTypography.rowTitle(style: .cards))
-                    .foregroundStyle(isSelected ? VoicelyTheme.accent : VoicelyTheme.textPrimary)
+                    .foregroundStyle(VoicelyTheme.textPrimary)
                     .lineLimit(1)
 
                 Spacer(minLength: 8)
@@ -156,18 +155,19 @@ struct VoiceNoteRow: View {
                 }
             }
 
-            cardMetadataLine(speakerCount: summary.speakers.count)
+            cardMetadataLine
+                .padding(.top, 3)
 
             if isLocallyTranscribing {
                 cardTranscriptionProgress
+                    .padding(.top, 12)
                 if searchSnippet != nil {
-                    cardExcerptLine(summary: summary)
+                    cardExcerptLine
+                        .padding(.top, 8)
                 }
             } else {
-                if !summary.speakers.isEmpty {
-                    SpeakerShareBar(speakers: summary.speakers, height: 4)
-                }
-                cardExcerptLine(summary: summary)
+                cardExcerptLine
+                    .padding(.top, 8)
             }
         }
         .padding(.vertical, 14)
@@ -175,12 +175,12 @@ struct VoiceNoteRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isSelected ? VoicelyTheme.accentSoft.opacity(0.45) : VoicelyTheme.surface)
+                .fill(isSelected ? VoicelyTheme.accentSoft : VoicelyTheme.surface)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
-                    isSelected ? VoicelyTheme.accent.opacity(0.6) : VoicelyTheme.border,
+                    isSelected ? VoicelyTheme.accent : VoicelyTheme.border,
                     lineWidth: isSelected ? 1.5 : 1
                 )
         )
@@ -227,7 +227,7 @@ struct VoiceNoteRow: View {
     }
 
     @ViewBuilder
-    private func cardMetadataLine(speakerCount: Int) -> some View {
+    private var cardMetadataLine: some View {
         HStack(spacing: 6) {
             if isLocallyTranscribing {
                 Text(timestampString)
@@ -275,20 +275,8 @@ struct VoiceNoteRow: View {
                 Text(timestampString)
                     .font(.system(size: 12))
                     .foregroundStyle(VoicelyTheme.textSecondary)
-                if speakerCount > 0 {
-                    Text(verbatim: "·")
-                        .font(.system(size: 12))
-                        .foregroundStyle(VoicelyTheme.textSecondary)
-                    Text(speakerCountText(speakerCount))
-                        .font(.system(size: 12))
-                        .foregroundStyle(VoicelyTheme.textSecondary)
-                } else if note.transcriptionOutcome == .failed {
-                    Text(verbatim: "·")
-                        .font(.system(size: 12))
-                        .foregroundStyle(VoicelyTheme.textSecondary)
-                    Text("Tap to retry")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(VoicelyTheme.warningText)
+                if isFailed {
+                    // The excerpt line says it failed.
                 } else if note.transcriptionOutcome == .noSpeech {
                     Text(verbatim: "·")
                         .font(.system(size: 12))
@@ -311,7 +299,7 @@ struct VoiceNoteRow: View {
     }
 
     @ViewBuilder
-    private func cardExcerptLine(summary: NoteSpeakerSummary) -> some View {
+    private var cardExcerptLine: some View {
         if let searchSnippet {
             Text(searchSnippet)
                 .font(.system(size: 14))
@@ -322,14 +310,14 @@ struct VoiceNoteRow: View {
                 .font(.system(size: 14))
                 .foregroundStyle(VoicelyTheme.warningText)
                 .lineLimit(1)
-        } else if let speaker = summary.firstExcerptSpeaker, let excerpt = summary.firstExcerptText {
-            (Text(verbatim: "\(speaker.name) ")
-                .foregroundColor(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
-                .fontWeight(.medium)
-             + Text(verbatim: excerpt)
-                .foregroundColor(VoicelyTheme.textStrong))
-            .font(.system(size: 14))
-            .lineLimit(1)
+        } else if isFailed {
+            HStack(spacing: 6) {
+                FailedStatusMark(size: 18, glyphSize: 10)
+                Text("Transcription Failed")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(VoicelyTheme.record)
+                    .lineLimit(1)
+            }
         } else if let plainPreviewText {
             Text(plainPreviewText)
                 .font(.system(size: 14))
@@ -341,7 +329,6 @@ struct VoiceNoteRow: View {
     // MARK: - Grouped List style
 
     private var groupedListBody: some View {
-        let summary = speakerSummary
         let shape = UnevenRoundedRectangle(
             topLeadingRadius: isFirstInSection ? 18 : 0,
             bottomLeadingRadius: isLastInSection ? 18 : 0,
@@ -350,12 +337,12 @@ struct VoiceNoteRow: View {
             style: .continuous
         )
 
-        return HStack(spacing: 10) {
-            listLeadingVisual(summary: summary)
-                .frame(width: 48, alignment: .center)
+        return HStack(spacing: 12) {
+            listLeadingVisual
+                .frame(width: 48, alignment: .leading)
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     titleText
                         .font(VoicelyTypography.rowTitle(style: .list))
                         .foregroundStyle(isSelected ? VoicelyTheme.accent : VoicelyTheme.textPrimary)
@@ -371,11 +358,11 @@ struct VoiceNoteRow: View {
                     }
                 }
 
-                listSubtitleLine(summary: summary)
+                listSubtitleLine
             }
+            .padding(.vertical, 12)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
         .frame(minHeight: 66, alignment: .center)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
@@ -390,7 +377,8 @@ struct VoiceNoteRow: View {
                 Rectangle()
                     .fill(VoicelyTheme.border)
                     .frame(height: 1)
-                    .padding(.leading, 72)
+                    // The divider starts at the text, not under the status column.
+                    .padding(.leading, 14 + 48 + 12)
                     .padding(.trailing, 1)
             }
         }
@@ -403,7 +391,7 @@ struct VoiceNoteRow: View {
     }
 
     @ViewBuilder
-    private func listLeadingVisual(summary: NoteSpeakerSummary) -> some View {
+    private var listLeadingVisual: some View {
         if isLocallyTranscribing {
             ZStack {
                 Circle()
@@ -445,13 +433,24 @@ struct VoiceNoteRow: View {
                     .fill(VoicelyTheme.record)
                     .frame(width: 10, height: 10)
             }
+        } else if isFailed {
+            FailedStatusMark(size: 36, glyphSize: 15)
+                .accessibilityLabel("Transcription Failed")
         } else {
-            SpeakerAvatarStack(speakers: summary.speakers)
+            ZStack {
+                Circle()
+                    .fill(VoicelyTheme.accentSoft)
+                    .frame(width: 36, height: 36)
+                Image(systemName: "waveform")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(VoicelyTheme.accent)
+            }
+            .accessibilityHidden(true)
         }
     }
 
     @ViewBuilder
-    private func listSubtitleLine(summary: NoteSpeakerSummary) -> some View {
+    private var listSubtitleLine: some View {
         if let searchSnippet {
             Text(searchSnippet)
                 .font(.system(size: 13))
@@ -501,36 +500,44 @@ struct VoiceNoteRow: View {
         } else {
             HStack(spacing: 4) {
                 Text(timestampString)
-                    .foregroundStyle(VoicelyTheme.textSecondary)
-                if !summary.speakers.isEmpty {
+                    .foregroundStyle(isFailed ? VoicelyTheme.record : VoicelyTheme.textSecondary)
+                if isFailed {
                     Text(verbatim: "·")
-                        .foregroundStyle(VoicelyTheme.textSecondary)
-                    Text(summary.speakers.count <= 3
-                         ? summary.speakers.map(\.name).joined(separator: " ")
-                         : speakerCountText(summary.speakers.count))
-                        .foregroundStyle(VoicelyTheme.textSecondary)
-                } else if note.transcriptionOutcome == .failed {
-                    Text(verbatim: "·")
-                        .foregroundStyle(VoicelyTheme.textSecondary)
-                    Text("Tap to retry")
-                        .foregroundStyle(VoicelyTheme.warningText)
+                        .foregroundStyle(VoicelyTheme.record)
+                    Text("Transcription Failed")
+                        .foregroundStyle(VoicelyTheme.record)
                 } else if note.transcriptionOutcome == .noSpeech {
                     Text(verbatim: "·")
                         .foregroundStyle(VoicelyTheme.textSecondary)
                     Text("No speech")
                         .foregroundStyle(VoicelyTheme.textSecondary)
                 }
-                folderMetadata(13)
+                if !isFailed {
+                    folderMetadata(13)
+                }
             }
             .font(.system(size: 13))
             .lineLimit(1)
         }
     }
 
-    private func speakerCountText(_ count: Int) -> String {
-        count == 1 ? String(localized: "1 speaker") : String(localized: "\(count) speakers")
-    }
+}
 
+/// A light red disc with a red exclamation mark: a recording whose transcription failed.
+struct FailedStatusMark: View {
+    let size: CGFloat
+    let glyphSize: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(VoicelyTheme.failSoft)
+            Image(systemName: "exclamationmark")
+                .font(.system(size: glyphSize, weight: .bold))
+                .foregroundStyle(VoicelyTheme.record)
+        }
+        .frame(width: size, height: size)
+    }
 }
 
 enum NoteRowDuration {

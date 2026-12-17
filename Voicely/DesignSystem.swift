@@ -30,6 +30,7 @@ enum VoicelyTheme {
     static let record = Color("record")
     static let track = Color("track")
     static let warningText = Color("warningText")
+    static let failSoft = Color("failSoft")
 
     static let speaker1 = Color("speaker1")
     static let speaker2 = Color("speaker2")
@@ -45,6 +46,14 @@ enum VoicelyTheme {
     static let barPill = Color("barPill")
     static let barPillText = Color("barPillText")
     static let waveform = Color("waveform")
+    /// The bar's "ready to record" dot.
+    static let barReady = Color("barReady")
+    /// The record key's dot keeps the light red in both modes: it sits on the light pill.
+    static let recordKeyDot = Color(red: 0xC9 / 255, green: 0x3A / 255, blue: 0x3A / 255)
+
+    /// Floating controls over content, such as the iPad player bar.
+    static let floatingSurface = Color("floatingSurface")
+    static let floatingBorder = Color("floatingBorder")
 
     static let hairline = border
     static let subtleBorder = border
@@ -69,6 +78,9 @@ struct WaveformBars: View {
     var activeTint: Color = .accentColor
     var inactiveTint: Color = .secondary
     var height: CGFloat = 52
+    var barSpacing: CGFloat = 1.5
+    /// Played bars in full `activeTint`, the rest in full `inactiveTint`.
+    var solidColors = false
     var onSeek: ((Double) -> Void)? = nil
     var onScrubbingChanged: ((Bool) -> Void)? = nil
 
@@ -85,7 +97,7 @@ struct WaveformBars: View {
 
     var body: some View {
         GeometryReader { geo in
-            HStack(alignment: .center, spacing: 1.5) {
+            HStack(alignment: .center, spacing: barSpacing) {
                 ForEach(Array(bars.enumerated()), id: \.offset) { index, h in
                     let pos = Double(index) / Double(max(barCount - 1, 1))
                     let played = pos <= progress
@@ -117,6 +129,7 @@ struct WaveformBars: View {
     }
 
     private func barColor(played: Bool, near: Bool) -> Color {
+        if solidColors { return played ? activeTint : inactiveTint }
         if near { return activeTint }
         if played { return activeTint.opacity(0.78) }
         return inactiveTint.opacity(0.35)

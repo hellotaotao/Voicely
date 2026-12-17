@@ -138,9 +138,11 @@ struct SettingsView: View {
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeaderLabel(text: title)
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(VoicelyTheme.textSecondary)
                 .padding(.leading, 4)
-            SurfaceCard(padding: 14) {
+            SurfaceCard(padding: 16, corner: 18) {
                 VStack(alignment: .leading, spacing: 12) {
                     content()
                 }
@@ -343,41 +345,31 @@ struct SettingsView: View {
         } label: {
             VStack(alignment: .leading, spacing: 10) {
                 MainScreenStyleThumbnail(style: style)
-                    .aspectRatio(1, contentMode: .fit)
-                    .padding(4)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .frame(height: 150)
+                    .padding(5)
                     .overlay {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(VoicelyTheme.accent, lineWidth: 2)
-                        }
+                        RoundedRectangle(cornerRadius: 15)
+                            .strokeBorder(isSelected ? VoicelyTheme.accent : Color.clear, lineWidth: 2)
                     }
                     .accessibilityHidden(true)
 
-                HStack(spacing: 6) {
-                    ZStack {
-                        Circle()
-                            .strokeBorder(isSelected ? VoicelyTheme.accent : VoicelyTheme.textSecondary, lineWidth: isSelected ? 6 : 2)
-                            .frame(width: 18, height: 18)
-                        if isSelected {
-                            Circle()
-                                .fill(VoicelyTheme.onColor)
-                                .frame(width: 6, height: 6)
-                        }
-                    }
+                HStack(spacing: 8) {
+                    Circle()
+                        .strokeBorder(isSelected ? VoicelyTheme.accent : VoicelyTheme.textSecondary, lineWidth: isSelected ? 6 : 2)
+                        .frame(width: 18, height: 18)
 
                     Text(title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(VoicelyTheme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
 
                     if isDefault {
                         Text("Default")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(VoicelyTheme.accent)
                             .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
+                            .frame(height: 18)
                             .background(VoicelyTheme.accentSoft, in: Capsule())
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -618,105 +610,95 @@ private struct MainScreenStyleThumbnail: View {
     let style: MainScreenStyle
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
+            GeometryReader { geo in
                 Capsule()
                     .fill(VoicelyTheme.textPrimary.opacity(0.85))
-                    .frame(width: 56, height: 8)
+                    .frame(width: geo.size.width * 0.46, height: 8)
+            }
+            .frame(height: 8)
 
-                if style == .cards {
-                    VStack(spacing: 7) {
-                        miniCard(withSpeakers: true)
-                        miniCard(withSpeakers: false)
-                        miniCard(withSpeakers: true)
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(0..<5) { index in
-                            miniListRow(speakerCount: [3, 1, 2, 1, 2][index])
-                            if index < 4 {
-                                Rectangle()
-                                    .fill(VoicelyTheme.border)
-                                    .frame(height: 1)
-                                    .padding(.leading, 30)
-                            }
-                        }
-                    }
-                    .background(VoicelyTheme.surface, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 7)
-                            .strokeBorder(VoicelyTheme.border, lineWidth: 1)
+            if style == .cards {
+                VStack(spacing: 6) {
+                    miniCard(title: 0.70, excerpt: 0.85, excerptColor: VoicelyTheme.textStrong)
+                    miniCard(title: 0.55, excerpt: 0.60, excerptColor: VoicelyTheme.accent)
+                    miniCard(title: 0.62, excerpt: 0.78, excerptColor: VoicelyTheme.textStrong)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(0..<5) { index in
+                        miniListRow(isFirst: index == 0, failed: index == 3)
                     }
                 }
+                .background(VoicelyTheme.surface, in: RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(VoicelyTheme.border, lineWidth: 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .clipped()
-
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay(alignment: .bottom) {
             Capsule()
                 .fill(VoicelyTheme.barBackground)
-                .frame(height: 13)
-                .padding(.horizontal, 9)
+                .frame(height: 14)
+                .padding(.horizontal, 10)
                 .padding(.bottom, 8)
         }
-        .background(VoicelyTheme.background, in: RoundedRectangle(cornerRadius: 12))
+        .background(VoicelyTheme.background)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    private func miniCard(withSpeakers: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Capsule().fill(VoicelyTheme.textPrimary.opacity(0.8)).frame(width: 72, height: 5)
-            Capsule().fill(VoicelyTheme.textSecondary.opacity(0.55)).frame(width: 42, height: 3)
-            if withSpeakers {
-                HStack(spacing: 1) {
-                    Capsule().fill(VoicelyTheme.speaker1).frame(maxWidth: .infinity)
-                    Capsule().fill(VoicelyTheme.speaker2)
-                        .frame(maxWidth: 34)
-                    Capsule().fill(VoicelyTheme.speaker3)
-                        .frame(maxWidth: 20)
-                }
-                .frame(height: 3)
-            } else {
-                Capsule().fill(VoicelyTheme.accent)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 3)
-            }
+    private func line(_ fraction: CGFloat, height: CGFloat, color: Color, opacity: Double) -> some View {
+        GeometryReader { geo in
+            RoundedRectangle(cornerRadius: height / 2, style: .continuous)
+                .fill(color.opacity(opacity))
+                .frame(width: geo.size.width * fraction, height: height)
         }
-        .padding(7)
-        .background(VoicelyTheme.surface, in: RoundedRectangle(cornerRadius: 6))
+        .frame(height: height)
+    }
+
+    private func miniCard(title: CGFloat, excerpt: CGFloat, excerptColor: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            line(title, height: 5, color: VoicelyTheme.textPrimary, opacity: 0.8)
+            line(0.32, height: 3, color: VoicelyTheme.textSecondary, opacity: 0.6)
+                .padding(.top, 4)
+            line(excerpt, height: 3, color: excerptColor, opacity: 0.7)
+                .padding(.top, 5)
+        }
+        .padding(.vertical, 7)
+        .padding(.horizontal, 8)
+        .background(VoicelyTheme.surface, in: RoundedRectangle(cornerRadius: 7))
         .overlay {
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: 7)
                 .strokeBorder(VoicelyTheme.border, lineWidth: 1)
         }
     }
 
-    private func miniListRow(speakerCount: Int) -> some View {
-        HStack(spacing: 5) {
-            HStack(spacing: -4) {
-                ForEach(0..<speakerCount, id: \.self) { idx in
-                    Circle()
-                        .fill(VoicelyTheme.speakerColor(forOrderIndex: idx))
-                        .frame(width: 8, height: 8)
-                        .overlay(Circle().stroke(VoicelyTheme.surface, lineWidth: 0.75))
+    private func miniListRow(isFirst: Bool, failed: Bool) -> some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(failed ? VoicelyTheme.failSoft : VoicelyTheme.accentSoft)
+                .overlay(Circle().strokeBorder(failed ? VoicelyTheme.record : VoicelyTheme.accent, lineWidth: 1.5))
+                .frame(width: 11, height: 11)
+                .opacity(0.9)
+
+            VStack(alignment: .leading, spacing: 0) {
+                line(0.70, height: 4, color: VoicelyTheme.textPrimary, opacity: 0.8)
+                line(0.45, height: 3, color: VoicelyTheme.textSecondary, opacity: 0.6)
+                    .padding(.top, 3)
+            }
+            .padding(.vertical, 5)
+            .overlay(alignment: .top) {
+                if !isFirst {
+                    Rectangle().fill(VoicelyTheme.border).frame(height: 1)
                 }
             }
-            .frame(width: 20, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 2) {
-                RoundedRectangle(cornerRadius: 1, style: .continuous)
-                    .fill(VoicelyTheme.textPrimary.opacity(0.85))
-                    .frame(width: 44, height: 3.5)
-                RoundedRectangle(cornerRadius: 1, style: .continuous)
-                    .fill(VoicelyTheme.textSecondary.opacity(0.45))
-                    .frame(width: 28, height: 2.5)
-            }
-            Spacer(minLength: 0)
-            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                .fill(VoicelyTheme.textSecondary.opacity(0.4))
-                .frame(width: 12, height: 3)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3.5)
+        .padding(.horizontal, 7)
     }
 }
 

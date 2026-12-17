@@ -27,10 +27,12 @@ struct RecordingTimerSheetRequest: Identifiable {
 struct RecordingTimerMenu: View, Equatable {
     @ObservedObject var session: RecordingSession
     let isRecording: Bool
+    /// The round button's size; the recording bar's narrow layout uses a smaller one.
+    var diameter: CGFloat = 48
     let onCustom: (RecordingTimerSheetRequest) -> Void
 
     static func == (lhs: RecordingTimerMenu, rhs: RecordingTimerMenu) -> Bool {
-        lhs.session === rhs.session && lhs.isRecording == rhs.isRecording
+        lhs.session === rhs.session && lhs.isRecording == rhs.isRecording && lhs.diameter == rhs.diameter
     }
 
     var body: some View {
@@ -142,12 +144,13 @@ struct RecordingTimerMenu: View, Equatable {
             .font(.caption.weight(.semibold))
             .foregroundStyle(VoicelyTheme.onColor)
             .padding(.horizontal, 12)
-            .frame(height: 48)
+            .frame(height: diameter)
             .background(Capsule().fill(VoicelyTheme.accent))
+            .fixedSize()
         } else {
-            let size: CGFloat = isRecording ? 40 : 48
+            let size: CGFloat = isRecording ? min(40, diameter) : diameter
             Image(systemName: "timer")
-                .font(.system(size: isRecording ? 15 : 17, weight: .semibold))
+                .font(.system(size: isRecording ? 15 : 18, weight: .regular))
                 .foregroundStyle(hasTimer(at: date) ? VoicelyTheme.accent : VoicelyTheme.barText)
                 .frame(width: size, height: size)
                 .background(

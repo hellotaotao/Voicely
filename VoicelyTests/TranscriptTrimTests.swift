@@ -39,11 +39,22 @@ struct TranscriptTrimTests {
         #expect(TranscriptTrim.afterLastWords(in: TranscriptTrim.cuts(spans: spans, duration: 30.5), spans: spans) == nil)
     }
 
-    @Test func aTappedSentenceOrThePlayheadSnapsToTheNearestBoundary() {
-        let cuts = TranscriptTrim.cuts(spans: spans, duration: 60)
-        #expect(TranscriptTrim.nearestCut(to: 10, in: cuts, spans: spans)?.keptSpans == 1)
-        #expect(TranscriptTrim.nearestCut(to: 17, in: cuts, spans: spans)?.keptSpans == 2)
-        #expect(TranscriptTrim.nearestCut(to: 45, in: cuts, spans: spans)?.keptSpans == 3)
+    @Test func waveformAdjustmentsDoNotSnapBackToTheNearestSlice() {
+        let map = TrimAlignment(text: text, spans: spans, speakers: nil, duration: 60)
+        #expect(map.cut(at: 10) == TranscriptTrimCut(keptSpans: 1, time: 10))
+        #expect(map.cut(at: 17) == TranscriptTrimCut(keptSpans: 2, time: 17))
+        #expect(map.cut(at: 45) == TranscriptTrimCut(keptSpans: 3, time: 45))
+    }
+
+    @Test func silenceInsideAnUntimedFinalSpanStillOffersAnEndCut() {
+        let whole = [TranscriptSpan(length: 11, start: 0, end: 60)]
+        var map = TrimAlignment(text: text, spans: whole, speakers: nil, duration: 60)
+        let levels: [Float] = [-22, -16, -18, -24] + Array(repeating: -76, count: 56)
+        map.refineEnd(levels: levels, lastKnownStart: 12)
+        #expect(map.lastWords.time == 60)
+        map.refineEnd(levels: levels, lastKnownStart: 2)
+        #expect(map.lastWords.time == 4.5)
+        #expect(TranscriptTrim.keptLength(of: map.cut(at: 5), spans: whole) == 11)
     }
 
     @Test func aSingleWordTimedSliceCanStillLoseItsSilentTail() {
@@ -418,6 +429,110 @@ struct TranscriptTrimTests {
 
         archive.remove(for: expired.noteID)
         #expect(archive.record(for: expired.noteID) == nil)
+    }
+
+    // MARK: Waveform adjustments
+
+    @Test func waveformUsesLocalSecondsAndPreviewStraddlesCut() {
+        #expect(TrimScale.position(from: 6_000, translation: -92.5, width: 370, duration: 7_200) == 6_005)
+        #expect(TrimScale.position(from: 10, translation: 92.5, width: 370, duration: 25) == 5)
+        #expect(TrimScale.position(from: 2, translation: 500, width: 370, duration: 25) == 0)
+        #expect(TrimScale.position(from: 24, translation: -500, width: 370, duration: 25) == 25)
+        #expect(TrimScale.preview(at: 6_000, duration: 7_200) == 5_998...6_002)
+        #expect(TrimScale.preview(at: 0.5, duration: 10) == 0...2.5)
+        #expect(TrimScale.preview(at: 9.5, duration: 10) == 7.5...10)
+        #expect(TrimScale.label(3_599.98) == "1:00:00.0")
+    }
+
+    @Test func aFineCutInsideOneSpanSplitsWordsLabelsAndOffsetsTogether() throws {
+        let speech = "Hi! Bye."
+        let times = [TranscriptSpan(length: 8, start: 0, end: 60, wordTimings: [
+            .init(offset: 0, length: 2, start: 1, end: 2),
+            .init(offset: 3, length: 4, start: 5, end: 6)
+        ])]
+        let people = SpeakerTranscript(audioPath: "old", units: [
+            .init(length: 4, start: 1, speaker: 1),
+            .init(length: 4, start: 5, speaker: 2)
+        ], customNames: [1: "Ana", 2: "Kay"])
+        let map = TrimAlignment(text: speech, spans: times, speakers: people, duration: 60)
+        let cut = map.cut(at: 3.7)
+        #expect(cut.time == 3.7)
+        let left = try #require(TranscriptTrim.apply(cut, text: speech, spans: times, speakers: people, audioPath: "a"))
+        let right = try #require(TranscriptTrim.tail(cut, text: speech, spans: times, speakers: people, audioPath: "b"))
+        #expect(left.text == "Hi!")
+        #expect(right.text == "Bye.")
+        #expect(left.speakers?.speakerIDs == [1])
+        #expect(right.speakers?.speakerIDs == [2])
+        #expect(right.speakers?.customName(for: 2) == "Kay")
+        let first = try #require(right.spans.first?.wordTimings?.first)
+        #expect(first.offset == 0)
+        #expect(first.length == 3)
+        #expect(abs(first.start - 1.3) < 0.001)
+        #expect(right.speakers?.units.first?.start == first.start)
+        #expect(map.lastWords.time == 6.5)
+        #expect(map.cut(at: 7).partialLength == nil)
+        #expect(map.cut(at: 0.5).keptSpans == 0)
+        let lead = try #require(TranscriptTrim.tail(map.cut(at: 0.5), text: speech, spans: times,
+                                                   speakers: people, audioPath: "c"))
+        #expect(lead.text == speech)
+        #expect(lead.speakers?.units.first?.start == 0.5)
+    }
+
+    @Test func finalSentenceHasItsOwnCutEvenWithoutASeparateAudioSpan() throws {
+        let speech = "好的。谢谢！"
+        let times = [TranscriptSpan(length: speech.utf16.count, start: 0, end: 10)]
+        let map = TrimAlignment(text: speech, spans: times, speakers: nil, duration: 10)
+        #expect(map.suggestions.isEmpty)
+        #expect(map.lastWords.time == 10)
+        let cut = map.cut(at: 9.5)
+        #expect(TranscriptTrim.keptLength(of: cut, spans: times) == speech.utf16.count)
+        let split = map.cut(at: 5)
+        #expect(TranscriptTrim.keptLength(of: split, spans: times) == 3)
+        #expect(TranscriptTrim.tail(split, text: speech, spans: times, speakers: nil, audioPath: "tail")?.text == "谢谢！")
+    }
+
+    @Test func localWaveformReadsOnlyTheWindowAroundTheCut() async throws {
+        let source = try await makeRecording(seconds: 65)
+        let window = try TrimWaveformWindow.read(url: source, key: .init(path: source.path, time: 38))
+        #expect(window.first == 75)
+        #expect(window.levels.count == 200)
+        #expect(window.levels.allSatisfy { $0 > 0.1 && $0 <= 1 })
+        let end = try TrimWaveformWindow.read(url: source, key: .init(path: source.path, time: 64))
+        #expect(end.first == 225)
+        #expect((99...101).contains(end.levels.count))
+    }
+
+    @Test @MainActor func trimmingAfterTheFinalSpeakerKeepsEverythingSaidAndCanBeUndone() async throws {
+        let source = try await makeRecording(seconds: 12)
+        let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: VoiceNote.self, configurations: config)
+        let note = VoiceNote(title: "Call", audioFilePath: source.path)
+        let times = [TranscriptSpan(length: 4, start: 0, end: 4),
+                     TranscriptSpan(length: 7, start: 4, end: 8)]
+        let people = SpeakerTranscript(audioPath: source.path, units: [
+            .init(length: 4, start: 0, speaker: 1),
+            .init(length: 4, start: 4, speaker: 2),
+            .init(length: 3, start: 7, speaker: 2)
+        ], customNames: [2: "Ana"])
+        note.duration = 12
+        note.setTranscript(text, spans: times)
+        note.setSpeakerTranscript(people)
+        container.mainContext.insert(note)
+        try container.mainContext.save()
+        let archive = AudioTrimArchive(directory: TestTemporaryDirectory.directoryURL(prefix: "trim-end-"))
+        let map = TrimAlignment(text: text, spans: times, speakers: people, duration: 12)
+        #expect(map.cut(at: 7).partialLength == 4)
+        #expect(map.lastWords.time == 8)
+        let cut = map.cut(at: map.lastWords.time + 0.5)
+        try await AudioTrimmer.trim(note, at: cut, archive: archive)
+        #expect(abs(note.duration - 8.5) < 0.15)
+        #expect(note.transcription == text)
+        #expect(note.speakerTranscript?.units == people.units)
+        #expect(note.speakerTranscript?.customName(for: 2) == "Ana")
+        #expect(note.speakerTranscript?.audioPath == note.audioFilePath)
+        try AudioTrimmer.undo(note, archive: archive)
+        #expect(note.duration == 12)
+        #expect(note.speakerTranscript == people)
     }
 
     // MARK: Audio

@@ -2,16 +2,12 @@ import AVFoundation
 import Foundation
 import SwiftData
 
-/// Where the end of a recording can be cut: after the text of the first
-/// `keptSpans` spans, with the audio ending at `time`.
-///
-/// Cuts sit only on the boundaries between spans. Each span is a slice the
-/// audio was cut into at a pause, so the text on either side of a boundary is
-/// known to belong to that side; a cut inside a slice could only guess which
-/// words to keep (estimated sentence times are off by up to 9 s).
+/// The exact audio time and the corresponding text boundary. The final
+/// kept span may be partial when the user adjusts a cut on the waveform.
 struct TranscriptTrimCut: Equatable, Sendable {
     var keptSpans: Int
     var time: TimeInterval
+    var partialLength: Int? = nil
 }
 
 /// The transcript, timeline and speaker labels that remain after a cut.
@@ -22,12 +18,12 @@ struct TranscriptTrimResult: Equatable, Sendable {
 }
 
 enum TranscriptTrim {
-    /// Less than this left after the cut is not worth a new audio file.
+    /// Ignore very short tails when generating automatic suggestions.
     static let minimumRemoved: TimeInterval = 1
     /// Audio kept after the last timed word, whose end time can be early.
     static let lastWordPadding: TimeInterval = 0.5
 
-    /// Every cut that removes some audio, earliest first. The audio ends where
+    /// Candidate cuts at complete span boundaries, earliest first. The audio ends where
     /// the kept text ends, so silence between the last kept slice and the next
     /// one goes too; the last cut removes only audio after the last words.
     ///
@@ -61,19 +57,6 @@ enum TranscriptTrim {
         return cuts
     }
 
-    /// The cut whose removed part starts closest to `time`: tapping a
-    /// sentence, or the playhead, picks the nearest slice boundary.
-    static func nearestCut(to time: TimeInterval, in cuts: [TranscriptTrimCut],
-                           spans: [TranscriptSpan]) -> TranscriptTrimCut? {
-        cuts.min { removalStart(of: $0, spans: spans, to: time) < removalStart(of: $1, spans: spans, to: time) }
-    }
-
-    private static func removalStart(of cut: TranscriptTrimCut, spans: [TranscriptSpan],
-                                     to time: TimeInterval) -> TimeInterval {
-        let start = cut.keptSpans < spans.count ? spans[cut.keptSpans].start : cut.time
-        return abs(start - time)
-    }
-
     /// The cut that removes only audio after the last words, if any.
     static func afterLastWords(in cuts: [TranscriptTrimCut], spans: [TranscriptSpan]) -> TranscriptTrimCut? {
         cuts.last.flatMap { $0.keptSpans == spans.count ? $0 : nil }
@@ -82,16 +65,27 @@ enum TranscriptTrim {
     /// UTF-16 length of the text the cut keeps, before the line break that
     /// joined it to the removed text is dropped.
     static func keptLength(of cut: TranscriptTrimCut, spans: [TranscriptSpan]) -> Int {
-        spans.prefix(cut.keptSpans).reduce(0) { $0 + $1.length }
+        let prefix = spans.prefix(cut.keptSpans)
+        guard let last = prefix.last else { return 0 }
+        return prefix.dropLast().reduce(cut.partialLength ?? last.length) { $0 + $1.length }
+    }
+
+    private static func validBoundary(_ cut: TranscriptTrimCut, spans: [TranscriptSpan], text: String) -> Bool {
+        guard cut.time.isFinite, cut.time > 0, (0...spans.count).contains(cut.keptSpans) else { return false }
+        guard let partial = cut.partialLength else { return true }
+        guard cut.keptSpans > 0, (1..<spans[cut.keptSpans - 1].length).contains(partial) else { return false }
+        let offset = keptLength(of: cut, spans: spans)
+        return Range(NSRange(location: 0, length: offset), in: text) != nil
     }
 
     static func apply(_ cut: TranscriptTrimCut, text: String, spans: [TranscriptSpan],
                       speakers: SpeakerTranscript?, audioPath: String) -> TranscriptTrimResult? {
         guard TranscriptTimeline.fits(spans, text), (1...spans.count).contains(cut.keptSpans) else { return nil }
         let source = text as NSString
+        guard validBoundary(cut, spans: spans, text: text) else { return nil }
         var length = keptLength(of: cut, spans: spans)
         if length < source.length {
-            // The line break joining the slices belongs to the kept span.
+            // Do not retain the separator before a removed word or sentence.
             while length > 0, let scalar = UnicodeScalar(source.character(at: length - 1)),
                   CharacterSet.whitespacesAndNewlines.contains(scalar) {
                 length -= 1
@@ -118,7 +112,11 @@ enum TranscriptTrim {
         var keptSpeakers = speakers.map { speakers -> SpeakerTranscript in
             var copy = speakers
             copy.audioPath = audioPath
-            copy.units = truncated(speakers.units, to: length)
+            copy.units = truncated(speakers.units, to: length).map { unit in
+                var unit = unit
+                unit.start = unit.start.map { min($0, cut.time) }
+                return unit
+            }
             return copy
         }
         if keptSpeakers?.fits(text: kept, audioPath: audioPath) != true { keptSpeakers = nil }
@@ -129,14 +127,28 @@ enum TranscriptTrim {
     /// with its times counted from the cut.
     static func tail(_ cut: TranscriptTrimCut, text: String, spans: [TranscriptSpan],
                      speakers: SpeakerTranscript?, audioPath: String) -> TranscriptTrimResult? {
-        guard TranscriptTimeline.fits(spans, text), (1..<spans.count).contains(cut.keptSpans) else { return nil }
+        guard TranscriptTimeline.fits(spans, text), validBoundary(cut, spans: spans, text: text) else { return nil }
         let source = text as NSString
         let start = keptLength(of: cut, spans: spans)
         guard start < source.length else { return nil }
         let moved = source.substring(from: start)
         let shift = { (time: TimeInterval) in max(0, time - cut.time) }
-        let movedSpans = spans[cut.keptSpans...].map { span -> TranscriptSpan in
-            var span = span
+        let first = cut.keptSpans - (cut.partialLength == nil ? 0 : 1)
+        let movedSpans = spans[first...].indices.map { index -> TranscriptSpan in
+            var span = spans[index]
+            if index == first, let removed = cut.partialLength {
+                span.length -= removed
+                span.start = min(span.end, max(span.start, cut.time))
+                let words = span.wordTimings?.compactMap { word -> TranscriptWordTiming? in
+                    let skipped = max(0, removed - word.offset)
+                    guard skipped < word.length else { return nil }
+                    var rebased = word
+                    rebased.offset = max(0, word.offset - removed)
+                    rebased.length -= skipped
+                    return rebased
+                }
+                span.wordTimings = words?.isEmpty == true ? nil : words
+            }
             span.start = shift(span.start)
             span.end = shift(span.end)
             span.wordTimings = span.wordTimings?.map { word in

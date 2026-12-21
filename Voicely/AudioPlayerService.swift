@@ -282,6 +282,8 @@ class AudioPlayerService: NSObject, ObservableObject {
     @Published private(set) var playbackStatusMessage: String?
     @Published private(set) var waveformLevels: [Double]?
     
+    @Published private(set) var previewCut: TimeInterval?
+    private var previewStop: TimeInterval?
     private var audioPlayer: AVAudioPlayer?
     private var timer: Timer?
     private var pendingFilePath: String?
@@ -292,6 +294,7 @@ class AudioPlayerService: NSObject, ObservableObject {
     }
     private var preloadTask: Task<Void, Never>?
     private var prepareTask: Task<Void, Never>?
+    private var preparationID = UUID()
     /// The latest play request on a prepared player; pause and stop clear it so a
     /// play that is still waiting for the audio session does not start afterwards.
     private var pendingPlayRequest: UUID?
@@ -397,8 +400,26 @@ class AudioPlayerService: NSObject, ObservableObject {
         playbackStatusMessage = String(localized: "Audio duration was detected but could not be saved.")
     }
 
+    func preview(at cut: TimeInterval, duration: TimeInterval) {
+        pause()
+        let range = TrimScale.preview(at: cut, duration: duration)
+        seek(to: range.lowerBound)
+        previewCut = cut
+        previewStop = range.upperBound
+        play()
+    }
+
+    private func finishPreview() {
+        guard let cut = previewCut else { return }
+        previewCut = nil
+        previewStop = nil
+        audioPlayer?.rate = playbackRate
+        seek(to: cut)
+    }
+
     func play() {
         guard !AudioRecordingService.isCapturing else {
+            finishPreview()
             playbackStatusMessage = String(localized: "Playback is unavailable while recording.")
             return
         }
@@ -412,6 +433,7 @@ class AudioPlayerService: NSObject, ObservableObject {
                 // Pause, stop or another selection while the session was activating wins.
                 guard self.pendingPlayRequest == request, self.audioPlayer === player, !player.isPlaying else { return }
                 self.pendingPlayRequest = nil
+                defer { if !self.isPlaying { self.finishPreview() } }
                 // A recording that started while the session was activating owns it now.
                 guard !AudioRecordingService.isCapturing else { return }
                 guard activated else {
@@ -419,6 +441,7 @@ class AudioPlayerService: NSObject, ObservableObject {
                     return
                 }
 
+                player.rate = self.previewCut == nil ? self.playbackRate : 1
                 if player.play() {
                     self.isPlaying = true
                     self.playbackStatusMessage = nil
@@ -431,18 +454,28 @@ class AudioPlayerService: NSObject, ObservableObject {
             return
         }
 
+        guard pendingFilePath != nil else { finishPreview(); return }
         guard !isPreparingAudio else { return }
-        guard pendingFilePath != nil else { return }
 
         prepareTask?.cancel()
+        let request = UUID()
+        preparationID = request
         prepareTask = Task { @MainActor [weak self] in
-            await self?.prepareAndPlayCurrentSelection()
+            guard !Task.isCancelled else { return }
+            await self?.prepareAndPlayCurrentSelection(request: request)
         }
     }
     
     func pause() {
         pendingPlayRequest = nil
+        prepareTask?.cancel()
+        preparationID = UUID()
+        if isPreparingAudio {
+            playbackStatusMessage = nil
+            isPreparingAudio = false
+        }
         audioPlayer?.pause()
+        finishPreview()
         isPlaying = false
         stopTimer()
         deactivateAudioSessionIfNeeded()
@@ -469,6 +502,7 @@ class AudioPlayerService: NSObject, ObservableObject {
     }
     
     func seek(to time: TimeInterval) {
+        if previewCut != nil { pause() }
         if let player = audioPlayer {
             pendingSeekState.clear()
             let resolvedTime = PendingSeekState.normalize(time, duration: player.duration)
@@ -487,11 +521,14 @@ class AudioPlayerService: NSObject, ObservableObject {
     }
     
     private func startTimer() {
-        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        stopTimer()
+        let clock = Timer(timeInterval: previewCut == nil ? 0.1 : 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updateCurrentTime()
             }
         }
+        timer = clock
+        RunLoop.main.add(clock, forMode: .common)
     }
     
     private func stopTimer() {
@@ -501,18 +538,19 @@ class AudioPlayerService: NSObject, ObservableObject {
     
     private func updateCurrentTime() {
         if let player = audioPlayer {
+            if let previewStop, player.currentTime >= previewStop {
+                pause()
+                return
+            }
             currentTime = player.currentTime
         }
     }
     
     func stop() {
-        pendingPlayRequest = nil
+        pause()
         audioPlayer?.stop()
-        isPlaying = false
         currentTime = 0
         pendingSeekState.clear()
-        stopTimer()
-        deactivateAudioSessionIfNeeded()
     }
     
     deinit {
@@ -526,8 +564,10 @@ class AudioPlayerService: NSObject, ObservableObject {
 
 extension AudioPlayerService: AVAudioPlayerDelegate {
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        guard player === audioPlayer else { return }
         isPlaying = false
         currentTime = 0
+        finishPreview()
         stopTimer()
         deactivateAudioSessionIfNeeded()
     }
@@ -588,7 +628,7 @@ private extension AudioPlayerService {
     }
 
     @MainActor
-    func prepareAndPlayCurrentSelection() async {
+    func prepareAndPlayCurrentSelection(request: UUID) async {
         guard let filePath = pendingFilePath else { return }
         let selectionID = selectionID
 
@@ -596,14 +636,15 @@ private extension AudioPlayerService {
         playbackStatusMessage = String(localized: "Preparing audio...")
 
         defer {
-            if self.selectionID == selectionID {
+            if self.selectionID == selectionID && preparationID == request {
                 isPreparingAudio = false
                 prepareTask = nil
+                if !isPlaying { finishPreview() }
             }
         }
 
         guard let url = await CloudStorageManager.shared.prepareFileForReading(at: filePath) else {
-            guard pendingFilePath == filePath else { return }
+            guard !Task.isCancelled, pendingFilePath == filePath else { return }
             if let candidateURL = CloudStorageManager.shared.getFileURL(for: filePath),
                CloudStorageManager.shared.isAudioFileMissing(at: candidateURL) {
                 playbackStatusMessage = String(localized: "Audio file unavailable.")
@@ -619,6 +660,7 @@ private extension AudioPlayerService {
             return
         }
         guard await activateAudioSessionIfNeeded() else {
+            guard !Task.isCancelled else { return }
             playbackStatusMessage = String(localized: "Couldn't start audio playback.")
             return
         }
@@ -630,7 +672,7 @@ private extension AudioPlayerService {
             player.delegate = self
             player.prepareToPlay()
             player.enableRate = true
-            player.rate = playbackRate
+            player.rate = previewCut == nil ? playbackRate : 1
 
             audioPlayer = player
             playbackStatusMessage = nil
@@ -700,6 +742,7 @@ private extension AudioPlayerService {
 
     @MainActor
     func discardLoadedPlayer() {
+        finishPreview()
         pendingPlayRequest = nil
         audioPlayer?.stop()
         audioPlayer = nil

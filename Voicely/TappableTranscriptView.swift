@@ -52,11 +52,8 @@ struct TappableTranscriptView: UIViewRepresentable {
     /// Text a pending trim would remove, struck through. A display range.
     var trimmedRange: NSRange?
     var cutLines: [TranscriptCutLine] = []
-    var onCutAction: ((TranscriptCutLine, AudioTrimmer.Action) -> Void)?
-    var onCutHover: ((TranscriptCutLine, AudioTrimmer.Action, Bool) -> Void)?
-    var onCutPreview: ((TranscriptCutLine) -> Void)?
-    var onCutRemove: ((TranscriptCutLine) -> Void)?
     var onSelectCut: ((TranscriptCutLine) -> Void)?
+    var pinnedHeight: CGFloat = 0
     /// Bumped to scroll to the first cut line.
     var trimJump = 0
     /// Set while choosing where to trim: a tap reports the estimated start
@@ -102,12 +99,8 @@ struct TappableTranscriptView: UIViewRepresentable {
         if surface.textView.isSelectable != isSelectable {
             surface.textView.isSelectable = isSelectable
         }
-        context.coordinator.onCutAction = onCutAction
-        context.coordinator.onCutHover = onCutHover
-        context.coordinator.onCutPreview = onCutPreview
-        context.coordinator.onCutRemove = onCutRemove
         context.coordinator.onSelectCut = onSelectCut
-        context.coordinator.pinnedPlayerHeight = onSelectCut == nil ? 0 : 86
+        context.coordinator.pinnedPlayerHeight = pinnedHeight
         context.coordinator.typography = typography
         context.coordinator.apply(text: text, spans: spans, speakerPresentation: speakerPresentation,
                                   trimmedRange: trimmedRange, cutLines: cutLines, locale: locale, currentTime: currentTime,
@@ -136,10 +129,6 @@ struct TappableTranscriptView: UIViewRepresentable {
         var onSpeakerRenameError: ((Error) -> Void)?
         var onPickTrimTime: ((TimeInterval) -> Void)?
 
-        var onCutAction: ((TranscriptCutLine, AudioTrimmer.Action) -> Void)?
-        var onCutHover: ((TranscriptCutLine, AudioTrimmer.Action, Bool) -> Void)?
-        var onCutPreview: ((TranscriptCutLine) -> Void)?
-        var onCutRemove: ((TranscriptCutLine) -> Void)?
         var onSelectCut: ((TranscriptCutLine) -> Void)?
 
         private struct CutControl {
@@ -495,18 +484,7 @@ struct TappableTranscriptView: UIViewRepresentable {
             cutLocale = locale
             guard let surface else { return }
             for line in lines.sorted(by: { $0.location < $1.location }) {
-                let row: AnyView
-                if line.compact {
-                    row = AnyView(CompactCutMarker(line: line) { [weak self] in self?.onSelectCut?(line) })
-                } else {
-                    row = AnyView(TranscriptCutLineRow(
-                        line: line,
-                        onAction: { [weak self] in self?.onCutAction?(line, $0) },
-                        onHover: { [weak self] in self?.onCutHover?(line, $0, $1) },
-                        onPreview: { [weak self] in self?.onCutPreview?(line) },
-                        onRemove: { [weak self] in self?.onCutRemove?(line) }
-                    ))
-                }
+                let row = CompactCutMarker(line: line) { [weak self] in self?.onSelectCut?(line) }
                 let host = UIHostingController(rootView: AnyView(row.environment(\.locale, locale)))
                 host.safeAreaRegions = []
                 host.view.backgroundColor = .clear

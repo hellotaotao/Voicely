@@ -8,83 +8,13 @@ struct TranscriptCutLine: Equatable {
     let hasFollowingText: Bool
     let suggestion: String?
     let isBusy: Bool
-    var compact = false
-}
 
-struct TranscriptCutLineRow: View {
-    let line: TranscriptCutLine
-    let onAction: (AudioTrimmer.Action) -> Void
-    let onHover: (AudioTrimmer.Action, Bool) -> Void
-    let onPreview: () -> Void
-    let onRemove: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CutRule()
-                .stroke(VoicelyTheme.accent, style: StrokeStyle(lineWidth: 2, dash: line.suggestion == nil ? [] : [5, 4]))
-                .frame(height: 2)
-                .accessibilityHidden(true)
-            if let suggestion = line.suggestion {
-                Text(suggestion)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("TrimSuggestion")
-            }
-            WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
-                if line.hasFollowingText {
-                    action(.start, title: "Start Here", identifier: "TrimStart")
-                }
-                action(.end, title: "End Here", identifier: "TrimEnd")
-                if line.hasFollowingText {
-                    action(.split, title: "Split Here", identifier: "TrimSplit")
-                }
-                Button(action: onPreview) {
-                    Image(systemName: "play.circle")
-                        .frame(minWidth: 24, minHeight: 28)
-                }
-                .help("Preview Cut")
-                .accessibilityLabel("Preview Cut")
-                .accessibilityIdentifier("TrimPreview")
-                Button(action: onRemove) {
-                    Image(systemName: "xmark")
-                        .frame(minWidth: 24, minHeight: 28)
-                }
-                .help("Remove Cut Line")
-                .accessibilityLabel("Remove Cut Line")
-                .accessibilityIdentifier("TrimRemove")
-                if line.isBusy { ProgressView().controlSize(.small) }
-            }
-            .buttonStyle(.bordered)
-            .disabled(line.isBusy)
-        }
-        .font(.footnote)
-        .padding(.vertical, 7)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func action(_ action: AudioTrimmer.Action, title: LocalizedStringKey, identifier: String) -> some View {
-        Button {
-            onAction(action)
-        } label: {
-            Text(title)
-                .fontWeight(.semibold)
-                .frame(minHeight: 28)
-                .fixedSize(horizontal: true, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(identifier)
-        #if targetEnvironment(macCatalyst)
-        .onHover { onHover(action, $0) }
-        #endif
-    }
-
-    private struct CutRule: Shape {
-        func path(in rect: CGRect) -> Path {
-            Path { path in
-                path.move(to: CGPoint(x: rect.minX, y: rect.midY))
-                path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-            }
+    func canPerform(_ action: AudioTrimmer.Action, duration: Double) -> Bool {
+        guard !isBusy, cut.time >= 0.1, duration - cut.time >= 0.1 else { return false }
+        switch action {
+        case .start: return hasFollowingText
+        case .end: return cut.keptSpans > 0
+        case .split: return cut.keptSpans > 0 && hasFollowingText
         }
     }
 }

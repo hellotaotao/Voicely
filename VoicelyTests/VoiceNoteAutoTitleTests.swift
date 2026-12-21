@@ -72,6 +72,18 @@ struct VoiceNoteAutoTitleTests {
         #expect(core.split(separator: " ").last.map(String.init) == "globalization")
     }
 
+    @Test func detailCanFillTwoLinesWithoutRewritingAManualOrUnrelatedTitle() {
+        let text = "Locally, that would be okay. So okay, yeah, I will check it. Perfect."
+        let title = "Locally, that would be okay. So okay, yeah, I will…"
+        #expect(VoiceNoteAutoTitle.detailTitle(title, transcript: text, manual: false) == text)
+        #expect(VoiceNoteAutoTitle.detailTitle(title, transcript: text, manual: true) == title)
+        #expect(VoiceNoteAutoTitle.detailTitle(title, transcript: "Different words.", manual: false) == title)
+        #expect(VoiceNoteAutoTitle.preview(after: title, in: text, manual: false) == "check it. Perfect.")
+        #expect(VoiceNoteAutoTitle.preview(after: title, in: text, manual: true) == text)
+        #expect(VoiceNoteAutoTitle.preview(after: "Hello", in: "Hello.", manual: false).isEmpty)
+        #expect(VoiceNoteAutoTitle.preview(after: "今天…", in: "今天开会。", manual: false) == "开会。")
+    }
+
     // MARK: - Preserved behavior
 
     @Test func keepsShortContentWhole() {

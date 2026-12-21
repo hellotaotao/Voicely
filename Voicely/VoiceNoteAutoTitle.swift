@@ -67,6 +67,23 @@ enum VoiceNoteAutoTitle {
         return truncatedByBudget ? cleaned + "…" : cleaned
     }
 
+    /// Keep stored titles and manually named recordings intact. Only expand a
+    /// truncated automatic title that still matches the beginning of the text.
+    static func detailTitle(_ title: String, transcript: String, manual: Bool) -> String {
+        guard !manual, title.hasSuffix("…"), title.count > 1 else { return title }
+        let start = transcript.drop(while: { $0.isWhitespace }).prefix(160).prefix { !$0.isNewline }
+        guard start.hasPrefix(title.dropLast()), start.count >= title.count else { return title }
+        return String(start)
+    }
+
+    static func preview(after title: String, in text: String, manual: Bool) -> String {
+        guard !manual, !title.isEmpty else { return text }
+        let prefix = title.hasSuffix("…") ? title.dropLast() : title[...]
+        guard !prefix.isEmpty, text.hasPrefix(prefix) else { return text }
+        let rest = text.dropFirst(prefix.count).drop { $0.isWhitespace || sentenceTerminators.contains($0) }
+        return String(rest.prefix(250))
+    }
+
     // MARK: - Display width
 
     private static func displayWidth(of character: Character) -> Int {

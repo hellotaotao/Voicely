@@ -413,6 +413,13 @@ struct SpeakerTranscriptPresentation: Equatable {
             }
 
             var range = NSRange(location: offset, length: unit.length)
+            // A space between sentences sometimes belongs to the incoming
+            // speaker. The inserted heading already supplies that separation.
+            if firstInTurn {
+                let lead = source.substring(with: range).prefix { $0.isWhitespace }.utf16.count
+                range.location += lead
+                range.length -= lead
+            }
             var startsPiece = firstInTurn
             if inline[index], index == 0 || !inline[index - 1],
                !source.substring(with: range).allSatisfy(\.isWhitespace) {
@@ -533,8 +540,17 @@ struct SpeakerTranscriptPresentation: Equatable {
         guard let last = pieces.last, source.length > 0, source.location >= 0,
               source.location < NSMaxRange(last.source),
               source.length <= NSMaxRange(last.source) - source.location else { return NSRange() }
-        let start = displayLocation(for: source.location)
-        let end = displayLocation(for: NSMaxRange(source) - 1) + 1
+        // A turn may omit leading whitespace. Clip each endpoint to the
+        // visible source pieces, never counting a heading as matched text.
+        let first = lowerBound(pieces) { NSMaxRange($0.source) > source.location }
+        let upper = lowerBound(pieces) { $0.source.location >= NSMaxRange(source) }
+        guard first < upper else {
+            return NSRange(location: pieces[first].display.location, length: 0)
+        }
+        let left = pieces[first]
+        let right = pieces[upper - 1]
+        let start = left.display.location + max(0, source.location - left.source.location)
+        let end = right.display.location + min(right.source.length, NSMaxRange(source) - right.source.location)
         return NSRange(location: start, length: end - start)
     }
 
@@ -549,10 +565,6 @@ struct SpeakerTranscriptPresentation: Equatable {
         return ranges
     }
 
-    private func displayLocation(for point: Int) -> Int {
-        let piece = pieces[lowerBound(pieces) { NSMaxRange($0.source) > point }]
-        return piece.display.location + point - piece.source.location
-    }
 }
 
 private func lowerBound<T>(_ array: [T], matching predicate: (T) -> Bool) -> Int {

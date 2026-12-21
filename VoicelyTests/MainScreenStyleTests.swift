@@ -20,6 +20,9 @@ struct MainScreenStyleTests {
     }
 
     @Test func libraryRowDurationUsesCompactClockFormatting() {
+        #expect(NoteRowDuration.compact(5) == "00:05")
+        #expect(NoteRowDuration.compact(3599.7) == "1:00:00")
+        #expect(NoteRowDuration.compact(1152) == "19:12")
         #expect(NoteRowDuration.display(5) == "0:05")
         #expect(NoteRowDuration.display(2538) == "42:18")
         #expect(NoteRowDuration.display(3605) == "1:00:05")

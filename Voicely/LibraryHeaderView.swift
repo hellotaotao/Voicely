@@ -11,19 +11,10 @@ struct LibraryTitleHeader: View {
 
     var body: some View {
         let _ = serifLoader.revision
-        VStack(alignment: .leading, spacing: 2) {
-            if style == .cards {
-                (Text(Date().formatted(.dateTime.month(.abbreviated).day()))
-                 + Text(verbatim: " · ")
-                 + Text(Date().formatted(.dateTime.weekday(.wide))))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(VoicelyTheme.textSecondary)
-            }
-            Text("Voicely")
-                .font(VoicelyTypography.libraryTitle(style: style))
-                .foregroundStyle(VoicelyTheme.textPrimary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        Text("Voicely")
+            .font(VoicelyTypography.libraryTitle(style: style))
+            .foregroundStyle(VoicelyTheme.textPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -32,6 +23,8 @@ struct LibrarySearchBar: View {
     var prompt: String = String(localized: "Search recordings and transcripts")
     var height: CGFloat = 44
     var cornerRadius: CGFloat = 14
+    var focusOnOpen = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -46,6 +39,13 @@ struct LibrarySearchBar: View {
                 .accessibilityLabel(prompt)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+                .focused($focused)
+                .task {
+                    if focusOnOpen {
+                        await Task.yield()
+                        focused = true
+                    }
+                }
 
             if !text.isEmpty {
                 Button {

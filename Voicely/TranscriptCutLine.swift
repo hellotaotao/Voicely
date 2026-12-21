@@ -8,6 +8,7 @@ struct TranscriptCutLine: Equatable {
     let hasFollowingText: Bool
     let suggestion: String?
     let isBusy: Bool
+    var compact = false
 }
 
 struct TranscriptCutLineRow: View {

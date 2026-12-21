@@ -23,6 +23,7 @@ struct VoiceNoteRow: View {
     var folderName: String? = nil
     /// Trimmed; empty when the library is not being searched.
     var searchQuery = ""
+    var compact = false
 
     @ObservedObject private var serifLoader = SerifFontLoader.shared
 
@@ -103,7 +104,11 @@ struct VoiceNoteRow: View {
 
     private var plainPreviewText: String? {
         let trimmed = note.displayTranscription.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { return trimmed }
+        if !trimmed.isEmpty {
+            guard compact else { return trimmed }
+            let preview = VoiceNoteAutoTitle.preview(after: note.displayTitle, in: trimmed, manual: note.titleWasManuallyEdited)
+            return preview.isEmpty ? nil : preview
+        }
         if isLocallyTranscribing { return nil }
         if isRecordingPaused { return String(localized: "Recording paused. Resume when you are ready.") }
         if isRecordingInProgress { return String(localized: "Transcribing what was just said…") }
@@ -141,13 +146,13 @@ struct VoiceNoteRow: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 titleText
-                    .font(VoicelyTypography.rowTitle(style: .cards))
+                    .font(compact ? .system(size: 18, weight: .semibold) : VoicelyTypography.rowTitle(style: .cards))
                     .foregroundStyle(VoicelyTheme.textPrimary)
                     .lineLimit(1)
 
-                Spacer(minLength: 8)
+                if !compact { Spacer(minLength: 8) }
 
-                if let durationText {
+                if !compact, let durationText {
                     Text(durationText)
                         .font(.system(size: 13))
                         .monospacedDigit()
@@ -155,8 +160,14 @@ struct VoiceNoteRow: View {
                 }
             }
 
-            cardMetadataLine
-                .padding(.top, 3)
+            HStack(spacing: 6) {
+                cardMetadataLine
+                if compact, let duration = note.knownDuration, !isRecordingInProgress {
+                    Spacer(minLength: 0)
+                    RecordingDurationTag(duration: duration)
+                }
+            }
+            .padding(.top, compact ? 4 : 3)
 
             if isLocallyTranscribing {
                 cardTranscriptionProgress
@@ -167,11 +178,11 @@ struct VoiceNoteRow: View {
                 }
             } else {
                 cardExcerptLine
-                    .padding(.top, 8)
+                    .padding(.top, compact ? 5 : 8)
             }
         }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 16)
+        .padding(.vertical, compact ? 13 : 14)
+        .padding(.horizontal, compact ? 15 : 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -321,7 +332,7 @@ struct VoiceNoteRow: View {
         } else if let plainPreviewText {
             Text(plainPreviewText)
                 .font(.system(size: 14))
-                .foregroundStyle(VoicelyTheme.textStrong)
+                .foregroundStyle(compact ? VoicelyTheme.textPrimary.opacity(0.74) : VoicelyTheme.textStrong)
                 .lineLimit(1)
         }
     }
@@ -348,9 +359,9 @@ struct VoiceNoteRow: View {
                         .foregroundStyle(isSelected ? VoicelyTheme.accent : VoicelyTheme.textPrimary)
                         .lineLimit(1)
 
-                    Spacer(minLength: 6)
+                    if !compact { Spacer(minLength: 6) }
 
-                    if let durationText {
+                    if !compact, let durationText {
                         Text(durationText)
                             .font(.system(size: 13))
                             .monospacedDigit()
@@ -358,7 +369,13 @@ struct VoiceNoteRow: View {
                     }
                 }
 
-                listSubtitleLine
+                HStack(spacing: 5) {
+                    listSubtitleLine
+                    if compact, let duration = note.knownDuration, !isRecordingInProgress {
+                        Spacer(minLength: 0)
+                        RecordingDurationTag(duration: duration)
+                    }
+                }
             }
             .padding(.vertical, 12)
         }
@@ -540,7 +557,27 @@ struct FailedStatusMark: View {
     }
 }
 
+struct RecordingDurationTag: View {
+    let duration: TimeInterval
+    var fontSize: CGFloat = 13
+
+    var body: some View {
+        Text(NoteRowDuration.compact(duration))
+            .font(.system(size: fontSize, weight: .semibold).monospacedDigit())
+            .foregroundStyle(VoicelyTheme.textPrimary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+            .fixedSize()
+    }
+}
+
 enum NoteRowDuration {
+    static func compact(_ duration: TimeInterval) -> String {
+        let value = display(duration)
+        return value.count == 4 ? "0" + value : value
+    }
+
     static func display(_ duration: TimeInterval) -> String {
         let seconds = Int(duration.rounded())
         if seconds >= 3600 {

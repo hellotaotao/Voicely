@@ -52,8 +52,8 @@ struct SpeakerNameTests {
         #expect(named.headings.map { (named.text as NSString).substring(with: $0) }
                 == ["Alice Chen", "Alice Chen", String(localized: "Uncertain speaker"), "Alice Chen"])
         #expect(named.text.contains("Alice Chen\nOne."))
-        #expect(named.text.contains("Alice Chen\n Two."))
-        #expect(named.text.contains("Alice Chen\n Four."))
+        #expect(named.text.contains("Alice Chen\nTwo."))
+        #expect(named.text.contains("Alice Chen\nFour."))
         #expect(named.playbackUnits.map(\.start) == original.playbackUnits.map(\.start))
         #expect(named.playbackUnits.map(TranscriptTimeline.seekTime(for:))
                 == original.playbackUnits.map(TranscriptTimeline.seekTime(for:)))

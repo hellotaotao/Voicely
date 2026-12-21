@@ -53,7 +53,6 @@ enum AccessibilityIdentifiers {
         static let transcriptionCard = "TranscriptionCard"
         static let computeTelemetryCard = "ComputeTelemetryCard"
         static let transcriptionBody = "TranscriptionBody"
-        static let transcriptEditor = "TranscriptEditor"
         static let copyTranscriptionButton = "CopyTranscriptionButton"
         static let shareTranscriptionButton = "ShareTranscriptionButton"
         static let transcribeButton = "TranscribeButton"

@@ -159,14 +159,17 @@ struct SpeakerTranscriptTests {
         let presentation = try #require(SpeakerTranscriptPresentation(
             text: text, speakers: speakers, label: { "S\($0 ?? 0)" }
         ))
-        #expect(presentation.text == "S1\nA🙂.\n\nS2\n Bye.")
+        #expect(presentation.text == "S1\nA🙂.\n\nS2\nBye.")
         let original = (text as NSString).range(of: "Bye")
         let displayed = presentation.displayRange(for: original)
         #expect((presentation.text as NSString).substring(with: displayed) == "Bye")
+        #expect(presentation.displayRange(for: NSRange(location: 4, length: 1)).length == 0)
+        let cut = try #require(presentation.trimmedDisplayRange(fromSource: 4, sourceLength: 9))
+        #expect((presentation.text as NSString).substring(with: cut) == "S2\nBye.")
         let crossesTurn = presentation.displayRange(for: NSRange(location: 3, length: 2))
         #expect(presentation.textRanges(in: crossesTurn).map {
             (presentation.text as NSString).substring(with: $0)
-        } == [".", " "])
+        } == ["."])
         #expect(presentation.playbackUnits.map(\.start) == [1, 3])
     }
 
@@ -210,8 +213,8 @@ struct SpeakerTranscriptTests {
             .init(length: 11, start: 0, speaker: 1), .init(length: 6, start: 5, speaker: nil),
             .init(length: 13, start: 20, speaker: 2)
         ])
-        #expect(change.text == "S1\nFirst part. \u{2009}?\u{2009} Yeah.\n\nS2\n Second part.")
-        #expect(change.shareText == "S1\nFirst part. Yeah.\n\nS2\n Second part.")
+        #expect(change.text == "S1\nFirst part. \u{2009}?\u{2009} Yeah.\n\nS2\nSecond part.")
+        #expect(change.shareText == "S1\nFirst part. Yeah.\n\nS2\nSecond part.")
         #expect(inlineText(change) == ["Yeah."])
 
         let long = "First part. One two three four five six seven. Second part."

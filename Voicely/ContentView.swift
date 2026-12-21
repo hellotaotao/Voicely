@@ -48,6 +48,7 @@ struct ContentView: View {
     @State private var isDropTargeted = false
     @State private var folderFilter: NoteFolderFilter = .all
     @State private var searchText = ""
+    @State private var compactSearchOpen = false
     @AppStorage(Qwen3ASRDefaults.selectedLanguageKey) private var languageSetting = "auto"
     @AppStorage(MainScreenStyle.storageKey) private var mainScreenStyle: MainScreenStyle = .cards
     @ObservedObject private var serifLoader = SerifFontLoader.shared
@@ -462,6 +463,20 @@ struct ContentView: View {
 
             Spacer()
 
+            if !showsCompactSearch {
+                Button {
+                    compactSearchOpen = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 19, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Search recordings and transcripts")
+                .accessibilityIdentifier("OpenLibrarySearch")
+            }
+
             EditButton()
                 .font(.system(size: 15, weight: .semibold))
                 .tint(VoicelyTheme.accent)
@@ -469,11 +484,36 @@ struct ContentView: View {
         }
         .overlay {
             if cloudManager.isCloudEnabled {
-                SyncStatusView(showsCompactLabel: true)
+                SyncStatusView(iconOnly: true)
                     .environmentObject(cloudManager)
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 18)
+    }
+
+    private var showsCompactSearch: Bool {
+        compactSearchOpen || !searchText.isEmpty
+    }
+
+    @ViewBuilder
+    private var compactLibraryHeader: some View {
+        compactLibraryToolbar
+        if showsCompactSearch {
+            HStack(spacing: 10) {
+                LibrarySearchBar(text: $searchText, height: 41, focusOnOpen: compactSearchOpen)
+                Button("Cancel") {
+                    searchText = ""
+                    compactSearchOpen = false
+                }
+                .font(.body)
+                .frame(minHeight: 44)
+            }
+            .padding(.horizontal, 18)
+        } else {
+            LibraryTitleHeader(style: mainScreenStyle)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 6)
+        }
     }
 
     private func sidebarWidth(for geometry: GeometryProxy) -> CGFloat {
@@ -515,7 +555,7 @@ struct ContentView: View {
         showsCustomCompactHeader: Bool = false,
         showsSidebarSearchField: Bool = false
     ) -> some View {
-        let horizontalMargin: CGFloat = showsCustomCompactHeader ? 20 : 16
+        let horizontalMargin: CGFloat = showsCustomCompactHeader ? 18 : 16
         let bottomMargin: CGFloat = showsCustomCompactHeader
             ? compactRecordingOverlayInset
             : (showsRecordingControls ? sidebarRecordingOverlayInset : 16)
@@ -537,14 +577,7 @@ struct ContentView: View {
                     .safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 0) {
                             if showsCustomCompactHeader {
-                                compactLibraryToolbar
-                                LibraryTitleHeader(style: mainScreenStyle)
-                                    .padding(.horizontal, 20)
-                                    .padding(.top, 2)
-                                    .padding(.bottom, 10)
-                                LibrarySearchBar(text: $searchText)
-                                    .padding(.horizontal, 20)
-                                    .padding(.bottom, mainScreenStyle == .cards ? 2 : 6)
+                                compactLibraryHeader
                             }
                             if showsSidebarSearchField {
                                 sidebarHeader
@@ -824,7 +857,8 @@ struct ContentView: View {
             isBeingDragged: draggingNoteID == note.id,
             // Inside a folder every row would show the same folder name.
             folderName: folderFilter == .all ? folders.folder(forSlot: note.folderSlot)?.name : nil,
-            searchQuery: NoteSearch.query(searchText)
+            searchQuery: NoteSearch.query(searchText),
+            compact: opensDetailInCompactStack
         )
 
         return Group {
@@ -1862,7 +1896,6 @@ struct VoiceNoteDetailView: View {
     @State private var speakerLabelsRemovalFailed = false
     @State private var showLoadModelPrompt = false
     @State private var showingShareSheet = false
-    @State private var isEditing = false
     /// During a re-transcription the new text is shown; this switches back
     /// to the transcript that stays in place until the new one completes.
     @State private var showsCurrentTranscriptDuringRetranscription = false
@@ -1870,12 +1903,6 @@ struct VoiceNoteDetailView: View {
     /// Whether the note's text is in languages Parakeet knows, which picks the
     /// language a re-transcription offers first. Read off the main actor on opening.
     @State private var transcriptSuitsParakeet: Bool?
-    @State private var editedTitle = ""
-    @State private var editedTranscription = ""
-    /// What the editors started from. Done saves only what the user changed
-    /// since, so text a run or sync wrote meanwhile is not put back.
-    @State private var editBaseTitle = ""
-    @State private var editBaseTranscription = ""
     @State private var copyConfirmVisible = false
     @State private var retainedAttempts: [RetainedTranscriptionAttempt] = []
     @State private var transcriptionRequestError: String?
@@ -1892,6 +1919,7 @@ struct VoiceNoteDetailView: View {
     /// Editing the recording at a transcript slice boundary.
     @State private var isChoosingTrim = false
     @State private var trimCut: TranscriptTrimCut?
+    @State private var previewEnd: TimeInterval?
     @State private var trimHover: (cut: TranscriptTrimCut, action: AudioTrimmer.Action)?
     @State private var dismissedSuggestions: [TranscriptTrimCut] = []
     @State private var trimSummary: (audioPath: String, message: String)?
@@ -1957,13 +1985,6 @@ struct VoiceNoteDetailView: View {
         isLocallyTranscribing || isLiveUpdatingTranscript || isRecordingInProgress || isFinalizingTranscription
     }
 
-    /// Text edited while this device writes the transcript would be replaced
-    /// when the run finishes, so editing waits for it. An edit already open
-    /// can still be finished with Done.
-    private var isEditLocked: Bool {
-        !isEditing && (isTranscribingHere || isTrimming)
-    }
-
     /// Another device holds the note and nothing has come of it yet. Not offered
     /// while that device is still recording: the audio does not exist yet.
     private var shouldShowTakeOverAction: Bool {
@@ -1998,7 +2019,7 @@ struct VoiceNoteDetailView: View {
 
     private static let detailPageSpace = "NoteDetailPage"
     private static let playerCardPadding: CGFloat = 16
-    private static let pinnedPlayerInset: CGFloat = 8
+    private static let pinnedPlayerHeight: CGFloat = 86
 
     private var usesCompactDetailLayout: Bool {
         UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
@@ -2058,14 +2079,6 @@ struct VoiceNoteDetailView: View {
         return String(localized: "\(engines) The new text replaces the current transcript, and speakers are labeled when more than one is heard.")
     }
 
-    private var durationLabel: String {
-        guard let duration = note.knownDuration else { return String(localized: "Duration unavailable") }
-        let total = Int(duration.rounded())
-        let minutes = total / 60
-        let seconds = total % 60
-        return minutes > 0 ? String(localized: "\(minutes)m \(seconds)s") : String(localized: "\(seconds)s")
-    }
-
     private var audioPlaybackSelection: AudioPlaybackSelection? {
         AudioPlaybackSelection(noteID: note.id, filePath: note.audioFilePath, isRecording: isRecordingInProgress, isPreparingAudio: isPreparingAudio)
     }
@@ -2108,7 +2121,7 @@ struct VoiceNoteDetailView: View {
     private var transcriptForSharing: String { speakerPresentation?.shareText ?? note.displayTranscription }
 
     private var canEditSpeakerNames: Bool {
-        !isEditing && !isTranscribingHere && !isAwaitingTranscription && !isRemoteTranscribing
+        !isTranscribingHere && !isAwaitingTranscription && !isRemoteTranscribing
     }
 
     private func makeSpeakerNameRequest() -> SpeakerNameEditRequest? {
@@ -2165,7 +2178,7 @@ struct VoiceNoteDetailView: View {
 
     @ViewBuilder
     private var speakerLabelingControls: some View {
-        if !isEditing {
+        if !isChoosingTrim {
             if speakerPresentation != nil {
                 Menu {
                     Button("Edit Speaker Names", action: editSpeakerNames)
@@ -2214,7 +2227,7 @@ struct VoiceNoteDetailView: View {
     /// Only a finished transcript with a timeline can be cut, and only while
     /// nothing else is writing to the note.
     private var canTrim: Bool {
-        shouldShowAudioPlayerCard && hasVisibleTranscript && !isEditing && !isTranscribingHere
+        shouldShowAudioPlayerCard && hasVisibleTranscript && !isTranscribingHere
             && !isAwaitingTranscription && !isRemoteTranscribing && !shouldShowPendingState
             && !trimCuts.isEmpty
     }
@@ -2252,8 +2265,8 @@ struct VoiceNoteDetailView: View {
         return { time in
             guard !isTrimming, let spans = trimSpans else { return }
             trimHover = nil
-            trimCut = TranscriptTrim.nearestCut(to: time, in: trimCuts, spans: spans)
-            if trimCut != nil { trimJump += 1 }
+            guard let cut = TranscriptTrim.nearestCut(to: time, in: trimCuts, spans: spans) else { return }
+            selectCut(cut)
         }
     }
 
@@ -2264,7 +2277,7 @@ struct VoiceNoteDetailView: View {
                               removedBefore: formatTime(cut.time),
                               removedAfter: formatTime(max(0, trimDuration - cut.time)),
                               hasFollowingText: cut.keptSpans < spans.count,
-                              suggestion: suggestion, isBusy: isTrimming || !canTrim)
+                              suggestion: suggestion, isBusy: isTrimming || !canTrim, compact: usesCompactDetailLayout)
         }
         if let trimCut { return [line(trimCut)] }
         guard let trimSuggestions, trimSuggestions.input == trimSuggestionInput else { return [] }
@@ -2295,7 +2308,32 @@ struct VoiceNoteDetailView: View {
         }
     }
 
+    private func selectCompactCut(_ line: TranscriptCutLine) {
+        guard !isTrimming, cutLines.contains(line) else { return }
+        selectCut(line.cut)
+    }
+
+    private func selectCut(_ cut: TranscriptTrimCut) {
+        stopCutPreview()
+        if usesCompactDetailLayout {
+            audioPlayer.pause()
+            audioPlayer.seek(to: cut.time)
+        }
+        trimCut = cut
+        trimJump += 1
+    }
+
+    private func stopCutPreview() {
+        guard previewEnd != nil else { return }
+        previewEnd = nil
+        audioPlayer.pause()
+    }
+
     private func previewCut(_ line: TranscriptCutLine) {
+        if usesCompactDetailLayout {
+            if previewEnd != nil { stopCutPreview(); return }
+            previewEnd = line.cut.time + 5
+        }
         audioPlayer.seek(to: max(0, line.cut.time - 5))
         audioPlayer.play()
     }
@@ -2319,6 +2357,7 @@ struct VoiceNoteDetailView: View {
     }
 
     private func endChoosingTrim() {
+        stopCutPreview()
         isChoosingTrim = false
         isFindingTrimSuggestions = false
         trimCut = nil
@@ -2391,7 +2430,7 @@ struct VoiceNoteDetailView: View {
     }
 
     private var canUndoTrim: Bool {
-        !isEditing && !isTrimming && !isTranscribingHere && !isAwaitingTranscription && !isRemoteTranscribing
+        !isTrimming && !isTranscribingHere && !isAwaitingTranscription && !isRemoteTranscribing
     }
 
     /// Undo also deletes the recordings split off this one, edits and all, so
@@ -2445,6 +2484,8 @@ struct VoiceNoteDetailView: View {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(isChoosingTrim ? VoicelyTheme.accent : VoicelyTheme.surfaceRaised)
                 )
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(isTrimming)
@@ -2504,7 +2545,7 @@ struct VoiceNoteDetailView: View {
     }
 
     private var usesInlineRecordingHeader: Bool {
-        usesCompactRecordingNavigation && isRecordingInProgress && !isEditing
+        usesCompactRecordingNavigation && isRecordingInProgress
     }
 
     private func recordingStatusBarClearance(in geometry: GeometryProxy) -> CGFloat {
@@ -2519,7 +2560,7 @@ struct VoiceNoteDetailView: View {
 
     @ViewBuilder
     private var detailBodyContent: some View {
-        if isRecordingInProgress && !isEditing {
+        if isRecordingInProgress {
             GeometryReader { geometry in
                 ActiveRecordingView(
                     note: note,
@@ -2575,13 +2616,25 @@ struct VoiceNoteDetailView: View {
         }
         .modifier(TopScrollEdgeEffectHidden(isHidden: hidesNavigationBar))
         .coordinateSpace(name: Self.detailPageSpace)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if isChoosingTrim {
+                compactTrimControls
+                    .padding(.bottom, audioService.isRecording ? recordingBottomClearance : 0)
+            }
+        }
+        .onChange(of: audioPlayer.currentTime) { _, time in
+            if let previewEnd, time >= previewEnd { stopCutPreview() }
+        }
+        .onChange(of: audioPlayer.isPlaying) { _, playing in
+            if !playing { previewEnd = nil }
+        }
         .overlay(alignment: .top) {
             if playerCardReachedTop, shouldShowAudioPlayerCard {
                 pinnedPlayerCard
             }
         }
         .overlay(alignment: .bottom) {
-            if !isChoosingTrim, !searchQuery.isEmpty, !isEditing, !searchMatches.isEmpty || titleMatchesSearch {
+            if !isChoosingTrim, !searchQuery.isEmpty, !searchMatches.isEmpty || titleMatchesSearch {
                 SearchMatchBar(
                     current: currentSearchMatch,
                     count: searchMatches.count,
@@ -2590,6 +2643,27 @@ struct VoiceNoteDetailView: View {
                 )
                 .padding(.bottom, 12)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var compactTrimControls: some View {
+        if let trimCut, let line = cutLines.first(where: { $0.cut == trimCut }) {
+            CompactTrimPanel(
+                line: line, previewing: previewEnd != nil,
+                preview: { previewCut(line) }, cancel: endChoosingTrim,
+                commit: { performTrim(line, action: $0) }
+            )
+            .id(trimCut.keptSpans)
+        } else {
+            HStack {
+                Text(isFindingTrimSuggestions && cutLines.isEmpty ? "Looking for suggested cuts…" : "Tap a sentence to place a cut line.")
+                    .font(.footnote)
+                Spacer()
+                Button("Cancel", action: endChoosingTrim).frame(minHeight: 44)
+            }
+            .padding(.horizontal, 18)
+            .background(VoicelyTheme.surface)
         }
     }
 
@@ -2656,7 +2730,7 @@ struct VoiceNoteDetailView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if !isChoosingTrim, !searchQuery.isEmpty, !isEditing, !searchMatches.isEmpty || titleMatchesSearch {
+                if !isChoosingTrim, !searchQuery.isEmpty, !searchMatches.isEmpty || titleMatchesSearch {
                     SearchMatchBar(
                         current: currentSearchMatch,
                         count: searchMatches.count,
@@ -2697,18 +2771,6 @@ struct VoiceNoteDetailView: View {
                     wideBarButton(systemImage: "sidebar.leading", label: "Show Sidebar", action: onShowSidebar)
                 }
                 Spacer(minLength: 0)
-                if isEditing {
-                    Button(action: toggleEdit) {
-                        Text("Done")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(VoicelyTheme.onColor)
-                            .padding(.horizontal, 16)
-                            .frame(height: 40)
-                            .background(Capsule().fill(VoicelyTheme.accent))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.editButton)
-                }
                 wideBarButton(
                     systemImage: copyConfirmVisible ? "checkmark" : "doc.on.doc",
                     label: "Copy Transcript",
@@ -2763,18 +2825,13 @@ struct VoiceNoteDetailView: View {
 
     private var wideMoreMenu: some View {
         Menu {
-            Button(action: toggleEdit) {
-                Label(isEditing ? "Done" : "Edit Text", systemImage: isEditing ? "checkmark" : "pencil")
-            }
-            .disabled(isEditLocked)
-
             if let moveToFolderMenu {
                 moveToFolderMenu
             }
 
             wideTranscriptionActions
 
-            if speakerPresentation != nil, !isEditing {
+            if speakerPresentation != nil {
                 Menu {
                     Button("Edit Speaker Names", action: editSpeakerNames)
                         .disabled(!canEditSpeakerNames)
@@ -2821,7 +2878,7 @@ struct VoiceNoteDetailView: View {
     /// Transcribe, take over or re-transcribe, as the transcript's header offered them.
     @ViewBuilder
     private var wideTranscriptionActions: some View {
-        let isBlocked = !hasTranscribableAudio || isEditing || isTranscribingHere || isTrimming
+        let isBlocked = !hasTranscribableAudio || isTranscribingHere || isTrimming
             || (isRemoteTranscribing && !shouldShowTakeOverAction)
         if shouldShowTakeOverAction {
             Button {
@@ -2860,21 +2917,7 @@ struct VoiceNoteDetailView: View {
 
     private var wideHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if isEditing {
-                TextField("Note title", text: $editedTitle)
-                    .font(VoicelyTypography.serifFont(size: 30, weight: .bold))
-                    .textFieldStyle(.plain)
-                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.title)
-            } else {
-                Text(searchQuery.isEmpty
-                     ? AttributedString(note.displayTitle)
-                     : NoteSearch.highlighted(note.displayTitle, ranges: NoteSearch.ranges(of: searchQuery, in: note.displayTitle)))
-                    .font(VoicelyTypography.serifFont(size: 30, weight: .bold))
-                    .foregroundStyle(VoicelyTheme.textPrimary)
-                    .lineLimit(3)
-                    .lineSpacing(2)
-                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.title)
-            }
+            editableNoteTitle
 
             HStack(spacing: 10) {
                 Text(note.timestamp.formatted(.dateTime.month(.abbreviated).day().hour().minute()))
@@ -2918,7 +2961,7 @@ struct VoiceNoteDetailView: View {
     }
 
     private var showsEndOfRecordingMarker: Bool {
-        hasVisibleTranscript && !isTranscribingHere && !isEditing && note.knownDuration != nil
+        hasVisibleTranscript && !isTranscribingHere && note.knownDuration != nil
     }
 
     private var wideColumnContent: some View {
@@ -3113,15 +3156,16 @@ struct VoiceNoteDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(hidesNavigationBar ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
-            if usesCompactDetailLayout && (!isRecordingInProgress || isEditing) {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(action: toggleEdit) {
-                        Text(isEditing ? "Done" : "Edit")
-                            .font(.body.weight(.medium))
+            if usesCompactDetailLayout && !isRecordingInProgress && !note.transcription.isEmpty {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button(action: copyTranscription) {
+                        Label("Copy Transcript", systemImage: copyConfirmVisible ? "checkmark" : "doc.on.doc")
                     }
-                    .tint(VoicelyTheme.accent)
-                    .disabled(isEditLocked)
-                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.editButton)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.copyTranscriptionButton)
+                    Button(action: shareTranscription) {
+                        Label("Share Transcript", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.shareTranscriptionButton)
                 }
             }
         }
@@ -3168,6 +3212,9 @@ struct VoiceNoteDetailView: View {
             Text(Self.undoTrimDeletionMessage(titles: titles))
         }
         .task(id: trimSuggestionInput) { await findTrimSuggestions() }
+        .onChange(of: speakerPresentationInput) { old, new in
+            if old != new, isChoosingTrim, !isTrimming { endChoosingTrim() }
+        }
         .onChange(of: canTrim) { _, can in
             if !can, isChoosingTrim, !isTrimming { endChoosingTrim() }
         }
@@ -3199,8 +3246,6 @@ struct VoiceNoteDetailView: View {
             refreshRetainedAttempts()
             refreshTrimUndo()
             loadAudioFile()
-            editedTitle = note.displayTitle
-            editedTranscription = note.displayTranscription
             #if DEBUG
             if AppRuntime.isDemoMode,
                let seconds = ProcessInfo.processInfo.environment["VOICELY_DEMO_SEEK"].flatMap(TimeInterval.init) {
@@ -3285,60 +3330,28 @@ struct VoiceNoteDetailView: View {
             endChoosingTrim()
             refreshTrimUndo()
             refreshRetainedAttempts()
-            if isEditing { isEditing = false }
-            editedTitle = note.displayTitle
-            editedTranscription = note.displayTranscription
+            playerCardReachedTop = false
+            endChoosingTrim()
         }
     }
 
-    private var headerBlock: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                if isEditing {
-                    TextField("Note title", text: $editedTitle)
-                        .font(.title.weight(.bold))
-                        .textFieldStyle(.plain)
-                        .accessibilityIdentifier(AccessibilityIdentifiers.Detail.title)
-                } else {
-                    Text(searchQuery.isEmpty
-                         ? AttributedString(note.displayTitle)
-                         : NoteSearch.highlighted(note.displayTitle, ranges: NoteSearch.ranges(of: searchQuery, in: note.displayTitle)))
-                        .font(.title.weight(.bold))
-                        .tracking(-0.5)
-                        .lineLimit(2)
-                        .foregroundStyle(.primary)
-                        .accessibilityIdentifier(AccessibilityIdentifiers.Detail.title)
-                }
-                Text(note.timestamp, format: Date.FormatStyle(date: .abbreviated, time: .shortened))
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
-            }
-            Spacer(minLength: 8)
+    private var editableNoteTitle: some View {
+        EditableNoteTitle(note: note, compact: usesCompactDetailLayout, searchQuery: searchQuery,
+                          canRename: !isChoosingTrim && !isTranscribingHere && !isTrimming)
+            .id(note.id)
+    }
 
-            if !usesCompactDetailLayout {
-                Button(action: toggleEdit) {
-                    HStack(spacing: 5) {
-                        Image(systemName: isEditing ? "checkmark" : "pencil")
-                            .font(.caption.weight(.semibold))
-                        Text(isEditing ? "Done" : "Edit")
-                            .font(.footnote.weight(.medium))
-                    }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(VoicelyTheme.surface)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .stroke(VoicelyTheme.hairline, lineWidth: 1)
-                    )
+    private var headerBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            editableNoteTitle
+            HStack(spacing: 8) {
+                Text(note.timestamp, format: Date.FormatStyle(date: .abbreviated, time: .shortened))
+                    .font(.subheadline)
+                    .foregroundStyle(VoicelyTheme.textSecondary)
+                Spacer(minLength: 0)
+                if let duration = note.knownDuration {
+                    RecordingDurationTag(duration: duration, fontSize: 14)
                 }
-                .buttonStyle(.plain)
-                .disabled(isEditLocked)
-                .opacity(isEditLocked ? 0.45 : 1)
-                .accessibilityIdentifier(AccessibilityIdentifiers.Detail.editButton)
             }
         }
     }
@@ -3346,17 +3359,6 @@ struct VoiceNoteDetailView: View {
     @ViewBuilder
     private var metadataRow: some View {
         WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
-            if isRecordingInProgress {
-                // The live elapsed time. The recording / paused state itself
-                // is conveyed by the coloured status pill, so repeating the
-                // word "Recording" in this slot would be redundant.
-                RecordingClockReader(clock: audioService.clock) { elapsed in
-                    PillBadge(text: formatTime(elapsed), systemImage: "clock", variant: .neutral)
-                }
-            } else {
-                PillBadge(text: durationLabel, systemImage: "clock", variant: .neutral)
-            }
-
             if isLocallyTranscribing {
                 PillBadge(text: String(localized: "Processing"), systemImage: "waveform", variant: .accent)
             } else if isRecordingPaused {
@@ -3374,7 +3376,6 @@ struct VoiceNoteDetailView: View {
             } else if shouldShowPendingState {
                 PillBadge(text: waitReason?.badgeText ?? String(localized: "Pending"), systemImage: waitReason?.badgeSystemImage ?? "clock.arrow.circlepath", variant: .warning)
             } else if !note.transcription.isEmpty {
-                PillBadge(text: String(localized: "Transcript"), systemImage: "checkmark", variant: .success)
                 PillBadge(
                     text: note.transcriptionModelDisplayName ?? String(localized: "Model Unknown"),
                     systemImage: note.transcriptionModelDisplayName == nil ? "questionmark.circle" : "cpu",
@@ -3385,10 +3386,10 @@ struct VoiceNoteDetailView: View {
                     PillBadge(text: "Parakeet", systemImage: "character.bubble", variant: .info)
                 }
                 if let computeLabel = note.transcriptionComputeBadgeLabel {
-                    PillBadge(text: computeLabel, systemImage: "cpu", variant: .info)
+                    PillBadge(text: computeLabel, variant: .info)
                 }
                 if let speedLabel = note.averageTranscriptionSpeedLabel {
-                    PillBadge(text: speedLabel, systemImage: "speedometer", variant: .info)
+                    PillBadge(text: speedLabel, variant: .info)
                 }
             }
         }
@@ -3430,10 +3431,12 @@ struct VoiceNoteDetailView: View {
             }
         }
         .onGeometryChange(for: Bool.self) { proxy in
-            proxy.frame(in: .named(Self.detailPageSpace)).minY <= Self.pinnedPlayerInset - Self.playerCardPadding
+            proxy.frame(in: .named(Self.detailPageSpace)).maxY <= Self.pinnedPlayerHeight
         } action: { reachedTop in
             playerCardReachedTop = reachedTop
         }
+        .opacity(playerCardReachedTop ? 0 : 1)
+        .allowsHitTesting(!playerCardReachedTop)
         .accessibilityHidden(playerCardReachedTop)
         .accessibilityIdentifier(AccessibilityIdentifiers.Detail.audioPlayerCard)
     }
@@ -3449,33 +3452,55 @@ struct VoiceNoteDetailView: View {
     /// iPad and Mac: a fixed top bar with copy and share, the transcript in a
     /// 680 pt column, and a one-line player along the bottom.
     private var showsWideFinishedLayout: Bool {
-        !usesCompactDetailLayout && !(isRecordingInProgress && !isEditing)
+        !usesCompactDetailLayout && !isRecordingInProgress
     }
 
-    /// Takes over from the card at the moment its content reaches
-    /// `pinnedPlayerInset`, in the same place, so the card appears to stick there.
     private var pinnedPlayerCard: some View {
-        let shape = UnevenRoundedRectangle(
-            bottomLeadingRadius: VoicelyTheme.cornerLarge,
-            bottomTrailingRadius: VoicelyTheme.cornerLarge,
-            style: .continuous
-        )
-        return playerContent
-            .padding(.horizontal, Self.playerCardPadding)
-            .padding(.bottom, 12)
-            .padding(.top, Self.pinnedPlayerInset)
-            .background {
-                // Reaches under the navigation bar, where the page would show through.
-                shape
-                    .fill(VoicelyTheme.surface)
-                    .overlay(shape.stroke(VoicelyTheme.subtleBorder, lineWidth: 1))
-                    .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                    .ignoresSafeArea(edges: .top)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(formatTime(audioPlayer.currentTime))
+                RecordingScrubber(progress: waveformProgress, isScrubbing: $isScrubbingWaveform) { ratio in
+                    audioPlayer.seek(to: ratio * max(0, audioPlayer.duration))
+                }
+                Text(AudioDurationMetadata.known(audioPlayer.duration).map(formatTime) ?? "—")
             }
-            .padding(.horizontal, usesCompactDetailLayout ? 16 : 20)
-            .frame(maxWidth: detailContentMaxWidth)
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier(AccessibilityIdentifiers.Detail.pinnedPlayerCard)
+            .font(.system(size: 12, weight: .medium).monospacedDigit())
+            .foregroundStyle(VoicelyTheme.textSecondary)
+            .lineLimit(1)
+            .frame(height: 26)
+            playbackControls(pinned: true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .background(VoicelyTheme.surface, in: RoundedRectangle(cornerRadius: 19))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background(VoicelyTheme.background)
+        .accessibilityIdentifier(AccessibilityIdentifiers.Detail.pinnedPlayerCard)
+    }
+
+    private func playbackControls(pinned: Bool) -> some View {
+        HStack(spacing: 0) {
+            playbackRateButton.frame(width: 44)
+            Spacer(minLength: 0)
+            transportButton(systemImage: "gobackward.15") {
+                audioPlayer.seekBackward(seconds: 15)
+            }
+            Spacer(minLength: 0).frame(maxWidth: 18)
+            playButton(pinned: pinned)
+            Spacer(minLength: 0).frame(maxWidth: 18)
+            transportButton(systemImage: "goforward.15") {
+                audioPlayer.seekForward(seconds: 15)
+            }
+            Spacer(minLength: 0)
+            if canTrim || isChoosingTrim {
+                trimButton.frame(width: 44)
+            } else {
+                Color.clear.frame(width: 44)
+            }
+        }
+        .frame(height: pinned ? 44 : 48)
     }
 
     private var playerContent: some View {
@@ -3503,32 +3528,11 @@ struct VoiceNoteDetailView: View {
                     Text(AudioDurationMetadata.known(audioPlayer.duration).map(formatTime) ?? "—")
                 }
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(VoicelyTheme.textSecondary)
                 .lineLimit(1)
             }
 
-            ZStack {
-                // Speed on the left and trim on the right balance the
-                // centered transport buttons.
-                HStack {
-                    playbackRateButton
-                    Spacer(minLength: 0)
-                    if canTrim || isChoosingTrim {
-                        trimButton
-                    }
-                }
-
-                HStack(spacing: 18) {
-                    transportButton(systemImage: "gobackward.15") {
-                        audioPlayer.seekBackward(seconds: 15)
-                    }
-                    playButton
-                    transportButton(systemImage: "goforward.15") {
-                        audioPlayer.seekForward(seconds: 15)
-                    }
-                }
-            }
-            .frame(height: 48)
+            playbackControls(pinned: false)
 
             if audioPlayer.isPreparingAudio {
                 HStack(spacing: 8) {
@@ -3554,14 +3558,15 @@ struct VoiceNoteDetailView: View {
         return min(max(audioPlayer.currentTime / audioPlayer.duration, 0), 1)
     }
 
-    private var playButton: some View {
+    private func playButton(pinned: Bool) -> some View {
         Button(action: { audioPlayer.togglePlayPause() }) {
             Image(systemName: audioPlayer.isPlaying ? "pause.fill" : "play.fill")
                 .font(.headline.weight(.bold))
                 .foregroundStyle(VoicelyTheme.onColor)
-                .frame(width: 48, height: 48)
+                .frame(width: pinned ? 39 : 48, height: pinned ? 39 : 48)
                 .background(Circle().fill(VoicelyTheme.accent))
-                .shadow(color: VoicelyTheme.accent.opacity(0.35), radius: 10, y: 4)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // Playing would take the shared audio session from the microphone.
@@ -3583,6 +3588,8 @@ struct VoiceNoteDetailView: View {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(VoicelyTheme.surfaceRaised)
                 )
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Playback Speed")
@@ -3594,7 +3601,8 @@ struct VoiceNoteDetailView: View {
             Image(systemName: systemImage)
                 .font(.title3.weight(.regular))
                 .foregroundStyle(.secondary)
-                .frame(width: 38, height: 38)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -3686,36 +3694,6 @@ struct VoiceNoteDetailView: View {
     @ViewBuilder
     private var transcriptionToolbar: some View {
         HStack(spacing: 6) {
-            if !note.transcription.isEmpty {
-                Button(action: copyTranscription) {
-                    Image(systemName: copyConfirmVisible ? "checkmark" : "doc.on.doc")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(copyConfirmVisible ? Color.green : .secondary)
-                        .frame(width: 32, height: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Color.primary.opacity(0.05))
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Copy Transcript")
-                .accessibilityIdentifier(AccessibilityIdentifiers.Detail.copyTranscriptionButton)
-
-                Button(action: shareTranscription) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(Color.primary.opacity(0.05))
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Share Transcript")
-                .accessibilityIdentifier(AccessibilityIdentifiers.Detail.shareTranscriptionButton)
-            }
-
             if shouldShowTakeOverAction {
                 retranscribeActionButton(title: "Take over", systemImage: "arrow.triangle.branch") {
                     requestTranscription(takeOver: true)
@@ -3767,8 +3745,7 @@ struct VoiceNoteDetailView: View {
         .fixedSize(horizontal: true, vertical: false)
         .layoutPriority(1)
         .buttonStyle(.plain)
-        // A run started while editing would be overwritten by Done.
-        .disabled(!hasTranscribableAudio || isEditing || isTranscribingHere || isTrimming
+        .disabled(!hasTranscribableAudio || isTranscribingHere || isTrimming
                   || (isRemoteTranscribing && !shouldShowTakeOverAction))
     }
 
@@ -3805,7 +3782,7 @@ struct VoiceNoteDetailView: View {
     /// when the new run completes, so until then the new text is a preview.
     private var isRetranscribing: Bool {
         isLocallyTranscribing && note.transcriptionState != .cancelled && hasVisibleTranscript
-            && !isRecordingInProgress && !isLiveUpdatingTranscript && !isEditing
+            && !isRecordingInProgress && !isLiveUpdatingTranscript
     }
 
     @ViewBuilder
@@ -4029,29 +4006,21 @@ struct VoiceNoteDetailView: View {
             .padding(.bottom, 8)
         }
 
-        if isChoosingTrim {
+        if isChoosingTrim && !usesCompactDetailLayout {
             Text(isFindingTrimSuggestions && cutLines.isEmpty ? "Looking for suggested cuts…" : "Tap a sentence to place a cut line.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("TrimPrompt")
         }
 
-        if isEditing {
-            TextEditor(text: $editedTranscription)
-                .font(.body)
-                .frame(minHeight: 220)
-                .padding(12)
-                .background(VoicelyTheme.surfaceRaised)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityIdentifier(AccessibilityIdentifiers.Detail.transcriptEditor)
-        } else if let speakerPresentation {
+        if let speakerPresentation {
             TappableTranscriptView(
                 text: note.displayTranscription,
                 spans: [],
                 speakerPresentation: speakerPresentation,
                 currentTime: shouldShowAudioPlayerCard && (audioPlayer.isPlaying || audioPlayer.currentTime > 0)
                     ? audioPlayer.currentTime : nil,
-                followsPlayback: !isScrubbingWaveform,
+                followsPlayback: !isScrubbingWaveform && !isChoosingTrim,
                 searchRanges: searchMatches,
                 currentSearchIndex: searchMatches.isEmpty ? nil : currentSearchMatch,
                 searchJump: searchJump,
@@ -4063,6 +4032,7 @@ struct VoiceNoteDetailView: View {
                 onCutHover: hoverCut,
                 onCutPreview: previewCut,
                 onCutRemove: removeCut,
+                onSelectCut: usesCompactDetailLayout ? selectCompactCut : nil,
                 trimJump: trimJump,
                 onPickTrimTime: pickTrimTime,
                 onSeek: { time in
@@ -4080,7 +4050,7 @@ struct VoiceNoteDetailView: View {
                 text: note.displayTranscription,
                 spans: spans,
                 currentTime: audioPlayer.isPlaying || audioPlayer.currentTime > 0 ? audioPlayer.currentTime : nil,
-                followsPlayback: !isScrubbingWaveform,
+                followsPlayback: !isScrubbingWaveform && !isChoosingTrim,
                 searchRanges: searchMatches,
                 currentSearchIndex: searchMatches.isEmpty ? nil : currentSearchMatch,
                 searchJump: searchJump,
@@ -4090,6 +4060,7 @@ struct VoiceNoteDetailView: View {
                 onCutHover: hoverCut,
                 onCutPreview: previewCut,
                 onCutRemove: removeCut,
+                onSelectCut: usesCompactDetailLayout ? selectCompactCut : nil,
                 trimJump: trimJump,
                 onPickTrimTime: pickTrimTime,
                 onSeek: { time in
@@ -4135,34 +4106,8 @@ struct VoiceNoteDetailView: View {
         }
     }
 
-    private func toggleEdit() {
-        endChoosingTrim()
-        if isEditing {
-            // The editors start from the text as shown; untouched text keeps
-            // the stored original instead of being saved converted.
-            let titleChanged = editedTitle != editBaseTitle
-            if titleChanged {
-                note.title = editedTitle
-            }
-            if titleChanged, !editedTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                note.titleWasManuallyEdited = true
-            }
-            if editedTranscription != editBaseTranscription {
-                note.applyEditedTranscript(editedTranscription)
-                if editedTranscription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    note.transcriptionModelIdentifier = nil
-                }
-            }
-        } else {
-            editedTitle = note.displayTitle
-            editedTranscription = note.displayTranscription
-            editBaseTitle = editedTitle
-            editBaseTranscription = editedTranscription
-        }
-        isEditing.toggle()
-    }
-
     private func formatTime(_ time: TimeInterval) -> String {
+        if time >= 3600 { return NoteRowDuration.display(time.rounded(.down)) }
         let minutes = Int(time) / 60
         let seconds = Int(time) % 60
         return String(format: "%02d:%02d", minutes, seconds)
@@ -4199,9 +4144,6 @@ struct VoiceNoteDetailView: View {
             refreshRetainedAttempts()
             if !didStart, let message = note.transcriptionLastErrorMessage {
                 transcriptionRequestError = message
-            }
-            if didStart, !isEditing {
-                editedTranscription = note.displayTranscription
             }
         }
     }

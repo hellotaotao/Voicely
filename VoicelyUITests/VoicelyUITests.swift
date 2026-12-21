@@ -220,7 +220,7 @@ final class VoicelyUITests: XCTestCase {
         let noteTitleText = app.staticTexts[noteTitle].firstMatch
         XCTAssertTrue(noteTitleText.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts[transcript].exists)
-        XCTAssertTrue(app.staticTexts["1m 23s"].exists)
+        XCTAssertTrue(app.staticTexts["01:23"].exists)
 
         noteTitleText.tap()
 
@@ -228,8 +228,9 @@ final class VoicelyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[noteTitle].exists)
         XCTAssertTrue(app.element(id: ID.noteDetailTitle).exists)
         XCTAssertTrue(app.element(id: ID.noteDetailMetadata).exists)
-        XCTAssertTrue(app.staticTexts["1m 23s"].exists)
-        XCTAssertTrue(app.staticTexts["Transcript"].exists)
+        XCTAssertTrue(app.staticTexts["01:23"].exists)
+        XCTAssertFalse(app.textViews["TranscriptEditor"].exists)
+        XCTAssertTrue(app.buttons["NoteDetailEditButton"].exists)
         XCTAssertTrue(app.staticTexts["Whisper Small"].exists)
         XCTAssertTrue(app.element(id: ID.transcriptionCard).exists)
         XCTAssertTrue(app.element(id: ID.transcriptionBody).exists)

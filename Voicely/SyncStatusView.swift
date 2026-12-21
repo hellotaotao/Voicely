@@ -10,6 +10,7 @@ import SwiftUI
 struct SyncStatusView: View {
     @EnvironmentObject var cloudManager: CloudStorageManager
     var showsCompactLabel = false
+    var iconOnly = false
     @State private var showingDetail = false
     
     var body: some View {
@@ -17,7 +18,14 @@ struct SyncStatusView: View {
             showingDetail = true
         }) {
             HStack(spacing: 4) {
-                if showsCompactLabel {
+                if iconOnly {
+                    compactIcon
+                        .font(.system(size: 19))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .accessibilityLabel("iCloud Sync")
+                        .accessibilityValue(cloudManager.getSyncStatusText())
+                } else if showsCompactLabel {
                     Circle()
                         .fill(statusColor)
                         .frame(width: 6, height: 6)
@@ -59,6 +67,17 @@ struct SyncStatusView: View {
         }
     }
     
+    @ViewBuilder
+    private var compactIcon: some View {
+        switch cloudManager.syncStatus {
+        case .idle:
+            Image(systemName: "checkmark.icloud")
+                .foregroundStyle(VoicelyTheme.textSecondary)
+        default:
+            syncIcon
+        }
+    }
+
     private var statusColor: Color {
         switch cloudManager.syncStatus {
         case .idle: VoicelyTheme.accent

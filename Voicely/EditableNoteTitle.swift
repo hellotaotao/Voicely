@@ -6,6 +6,7 @@ struct EditableNoteTitle: View {
     let compact: Bool
     let searchQuery: String
     let canRename: Bool
+    var isRecording = false
 
     @State private var editing = false
     @State private var draft = ""
@@ -13,6 +14,7 @@ struct EditableNoteTitle: View {
     @FocusState private var focused: Bool
 
     private var title: String {
+        if isRecording && !note.titleWasManuallyEdited { return String(localized: "New Recording") }
         let stored = note.displayTitle
         guard compact, stored.hasSuffix("…"), !note.titleWasManuallyEdited else { return stored }
         let prefix = String(note.transcription.drop(while: { $0.isWhitespace }).prefix(160))
@@ -21,7 +23,7 @@ struct EditableNoteTitle: View {
     }
 
     private var font: Font {
-        compact ? .title2.weight(.bold) : VoicelyTypography.serifFont(size: 30, weight: .bold)
+        VoicelyTypography.noteTitle(compact: compact)
     }
 
     var body: some View {
@@ -52,7 +54,7 @@ struct EditableNoteTitle: View {
                 HStack(alignment: .lastTextBaseline, spacing: 6) {
                     Text(searchQuery.isEmpty ? AttributedString(name)
                          : NoteSearch.highlighted(name, ranges: NoteSearch.ranges(of: searchQuery, in: name)))
-                        .font(compact ? .system(size: 24.5, weight: .bold) : font)
+                        .font(font)
                         .tracking(compact ? -0.55 : 0)
                         .lineLimit(compact ? 2 : 3)
                         .lineSpacing(compact ? 0 : 2)

@@ -7,10 +7,8 @@ import SwiftUI
 
 struct LibraryTitleHeader: View {
     let style: MainScreenStyle
-    @ObservedObject private var serifLoader = SerifFontLoader.shared
 
     var body: some View {
-        let _ = serifLoader.revision
         Text("Voicely")
             .font(VoicelyTypography.libraryTitle(style: style))
             .foregroundStyle(VoicelyTheme.textPrimary)

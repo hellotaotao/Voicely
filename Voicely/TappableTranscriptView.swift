@@ -22,8 +22,8 @@ struct TranscriptTypography: Equatable {
     var headingPointSize: CGFloat?
 
     static let standard = TranscriptTypography(lineSpacing: 6, headingPointSize: nil)
-    /// The wide page (iPad, Mac): looser lines and smaller names, for long reading.
-    static let reading = TranscriptTypography(lineSpacing: 9, headingPointSize: 14)
+    /// Keep the body identical on wide pages, with smaller speaker names.
+    static let reading = TranscriptTypography(lineSpacing: standard.lineSpacing, headingPointSize: 14)
 }
 
 struct TappableTranscriptView: UIViewRepresentable {
@@ -59,7 +59,7 @@ struct TappableTranscriptView: UIViewRepresentable {
     /// Set while choosing where to trim: a tap reports the estimated start
     /// of the sentence under it instead of seeking.
     var onPickTrimTime: ((TimeInterval) -> Void)?
-    var onSeek: (TimeInterval) -> Void
+    var onSeek: ((TimeInterval) -> Void)?
     var typography: TranscriptTypography = .standard
 
     func makeCoordinator() -> Coordinator { Coordinator(onSeek: onSeek) }
@@ -102,6 +102,7 @@ struct TappableTranscriptView: UIViewRepresentable {
         context.coordinator.onSelectCut = onSelectCut
         context.coordinator.pinnedPlayerHeight = pinnedHeight
         context.coordinator.typography = typography
+        context.coordinator.dynamicTypeSize = context.environment.dynamicTypeSize
         context.coordinator.apply(text: text, spans: spans, speakerPresentation: speakerPresentation,
                                   trimmedRange: trimmedRange, cutLines: cutLines, locale: locale, currentTime: currentTime,
                                   followsPlayback: followsPlayback)
@@ -124,7 +125,7 @@ struct TappableTranscriptView: UIViewRepresentable {
     final class Coordinator: NSObject, UITextFieldDelegate {
         weak var textView: UITextView?
         weak var surface: TranscriptSurface?
-        var onSeek: (TimeInterval) -> Void
+        var onSeek: ((TimeInterval) -> Void)?
         var onBeginSpeakerRename: ((Int) -> SpeakerRenameSession?)?
         var onSpeakerRenameError: ((Error) -> Void)?
         var onPickTrimTime: ((TimeInterval) -> Void)?
@@ -174,6 +175,11 @@ struct TappableTranscriptView: UIViewRepresentable {
         private var renameEnabled = false
         var typography = TranscriptTypography.standard
         private var builtTypography: TranscriptTypography?
+        var dynamicTypeSize: DynamicTypeSize = .large {
+            didSet {
+                if oldValue != dynamicTypeSize { builtTypography = nil }
+            }
+        }
         private var renameControls: [RenameControl] = []
         private var activeRename: ActiveRename?
         private var needsRenameLayout = false
@@ -196,7 +202,7 @@ struct TappableTranscriptView: UIViewRepresentable {
         let searchLayer = CAShapeLayer()
         let currentSearchLayer = CAShapeLayer()
 
-        init(onSeek: @escaping (TimeInterval) -> Void) { self.onSeek = onSeek }
+        init(onSeek: ((TimeInterval) -> Void)?) { self.onSeek = onSeek }
 
         /// Rebuilds the text only when the transcript changes; otherwise only
         /// moves the highlight. Runs about ten times a second during playback.
@@ -733,7 +739,7 @@ struct TappableTranscriptView: UIViewRepresentable {
         }
 
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
-            guard let textView, !units.isEmpty, activeRename == nil else { return }
+            guard let onSeek, let textView, !units.isEmpty, activeRename == nil else { return }
             // A tap that ends a selection, or lands on a selection, is not a seek.
             guard textView.selectedRange.length == 0 else { return }
             var point = gesture.location(in: textView)

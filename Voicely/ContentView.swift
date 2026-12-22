@@ -51,7 +51,6 @@ struct ContentView: View {
     @State private var compactSearchOpen = false
     @AppStorage(Qwen3ASRDefaults.selectedLanguageKey) private var languageSetting = "auto"
     @AppStorage(MainScreenStyle.storageKey) private var mainScreenStyle: MainScreenStyle = .cards
-    @ObservedObject private var serifLoader = SerifFontLoader.shared
     @State private var editingFolderSlot: FolderEditRequest?
     @State private var pendingFolderRemoval: FolderEditRequest?
 
@@ -142,7 +141,6 @@ struct ContentView: View {
         libraryLayout
         .tint(VoicelyTheme.accent)
         .onAppear {
-            SerifFontLoader.shared.ensureLoadedIfNeeded(for: .current)
             configureRecordingSession()
             syncInitialSelection()
             consumePendingStartRecordingQuickActionIfNeeded()
@@ -325,7 +323,6 @@ struct ContentView: View {
     }
 
     private var compactPhoneNavigationView: some View {
-        let _ = serifLoader.revision
         return NavigationStack(path: $compactNavigationPath) {
             noteLibraryList(
                 usesSplitNavigationSelection: false,
@@ -1885,11 +1882,11 @@ struct VoiceNoteDetailView: View {
     /// Shown in the wide layout's top bar while the sidebar is hidden.
     var onShowSidebar: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(MainScreenStyle.storageKey) private var mainScreenStyle: MainScreenStyle = .cards
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var transcriptionService: TranscriptionService
     @State private var speakerPresentation: SpeakerTranscriptPresentation?
+    @State private var liveSpeakers: [NoteSpeakerSummary.Entry] = []
     @State private var speakerPlaybackTimeline: SpeakerPlaybackTimeline?
     @State private var speakerNameEditRequest: SpeakerNameEditRequest?
     @State private var speakerRenameError: String?
@@ -2156,7 +2153,16 @@ struct VoiceNoteDetailView: View {
         speakerPlaybackTimeline = timedSpans.map {
             SpeakerPlaybackTimeline(input: input, spans: $0.map { $0.withoutWordTimings() }, timedSpans: $0)
         }
-        speakerPresentation = note.speakerTranscript.flatMap {
+        let speakers = note.speakerTranscript
+        if isRecordingInProgress, let speakers {
+            liveSpeakers = NoteSpeakerSummary.build(
+                text: note.displayTranscription, speakers: speakers, spans: spans,
+                totalDuration: spans?.map(\.end).max()
+            ).speakers
+        } else {
+            liveSpeakers = []
+        }
+        speakerPresentation = speakers.flatMap {
             SpeakerTranscriptPresentation(text: note.displayTranscription, speakers: $0,
                                           fallbackSpans: spans ?? [], label: $0.displayName(for:))
         }
@@ -2550,15 +2556,24 @@ struct VoiceNoteDetailView: View {
             GeometryReader { geometry in
                 ActiveRecordingView(
                     note: note,
-                    audioService: audioService,
+                    isPaused: isRecordingPaused,
                     languageKey: recordingLanguageKey,
-                    style: mainScreenStyle,
+                    compact: usesCompactDetailLayout,
+                    typography: transcriptTypography,
+                    presentation: speakerPresentation,
+                    speakers: liveSpeakers,
                     // The compact bar is anchored to the screen edge rather than the safe area.
                     bottomClearance: usesCompactRecordingNavigation
                         ? max(0, recordingBottomClearance - geometry.safeAreaInsets.bottom)
                         : recordingBottomClearance,
                     onBack: usesCompactRecordingNavigation ? { dismiss() } : nil
-                )
+                ) {
+                    if usesCompactDetailLayout {
+                        headerBlock
+                    } else {
+                        wideHeader
+                    }
+                }
                 .padding(.top, recordingStatusBarClearance(in: geometry))
             }
         } else if showsWideFinishedLayout {
@@ -2590,14 +2605,6 @@ struct VoiceNoteDetailView: View {
             }
             .onChange(of: note.transcription) { _, _ in
                 findSearchMatches(jumpToFirst: false)
-            }
-            .onChange(of: speakerPresentationInput, initial: true) { old, new in
-                if old.noteID != new.noteID {
-                    speakerNameEditRequest = nil
-                    speakerRenameError = nil
-                    speakerLabelsRemovalFailed = false
-                }
-                refreshSpeakerPresentation(input: new)
             }
         }
         .modifier(TopScrollEdgeEffectHidden(isHidden: hidesNavigationBar))
@@ -2668,8 +2675,8 @@ struct VoiceNoteDetailView: View {
 
     // MARK: - Wide layout (iPad, Mac)
 
-    private static let wideColumnWidth: CGFloat = 680
-    private static let wideSidePadding: CGFloat = 24
+    static let wideColumnWidth: CGFloat = 680
+    static let wideSidePadding: CGFloat = 24
     private static let widePageSpace = "WideNoteDetailPage"
 
     private var showsWidePlayerBar: Bool {
@@ -2955,11 +2962,6 @@ struct VoiceNoteDetailView: View {
                 .fill(VoicelyTheme.border)
                 .frame(height: 1)
         }
-        .onGeometryChange(for: Bool.self) { proxy in
-            proxy.frame(in: .named(Self.widePageSpace)).minY < -40
-        } action: { scrolledAway in
-            wideTitleScrolledAway = scrolledAway
-        }
     }
 
     private var showsEndOfRecordingMarker: Bool {
@@ -2969,6 +2971,11 @@ struct VoiceNoteDetailView: View {
     private var wideColumnContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             wideHeader
+                .onGeometryChange(for: Bool.self) { proxy in
+                    proxy.frame(in: .named(Self.widePageSpace)).minY < -40
+                } action: { scrolledAway in
+                    wideTitleScrolledAway = scrolledAway
+                }
 
             VStack(alignment: .leading, spacing: 12) {
                 trimUndoRow
@@ -3004,14 +3011,6 @@ struct VoiceNoteDetailView: View {
         }
         .onChange(of: note.transcription) { _, _ in
             findSearchMatches(jumpToFirst: false)
-        }
-        .onChange(of: speakerPresentationInput, initial: true) { old, new in
-            if old.noteID != new.noteID {
-                speakerNameEditRequest = nil
-                speakerRenameError = nil
-                speakerLabelsRemovalFailed = false
-            }
-            refreshSpeakerPresentation(input: new)
         }
     }
 
@@ -3215,8 +3214,14 @@ struct VoiceNoteDetailView: View {
         }
         .task(id: trimSuggestionInput) { await findTrimSuggestions() }
         .onDisappear { if isChoosingTrim { endChoosingTrim() } }
-        .onChange(of: speakerPresentationInput) { old, new in
+        .onChange(of: speakerPresentationInput, initial: true) { old, new in
             if old != new, isChoosingTrim, !isTrimming { endChoosingTrim() }
+            if old.noteID != new.noteID {
+                speakerNameEditRequest = nil
+                speakerRenameError = nil
+                speakerLabelsRemovalFailed = false
+            }
+            refreshSpeakerPresentation(input: new)
         }
         .onChange(of: canTrim) { _, can in
             if !can, isChoosingTrim, !isTrimming { endChoosingTrim() }
@@ -3339,7 +3344,8 @@ struct VoiceNoteDetailView: View {
 
     private var editableNoteTitle: some View {
         EditableNoteTitle(note: note, compact: usesCompactDetailLayout, searchQuery: searchQuery,
-                          canRename: !isChoosingTrim && !isTranscribingHere && !isTrimming)
+                          canRename: !isChoosingTrim && !isTranscribingHere && !isTrimming,
+                          isRecording: isRecordingInProgress)
             .id(note.id)
     }
 
@@ -3763,7 +3769,7 @@ struct VoiceNoteDetailView: View {
     }
 
     private var transcriptTypography: TranscriptTypography {
-        showsWideFinishedLayout ? .reading : .standard
+        usesCompactDetailLayout ? .standard : .reading
     }
 
     @ViewBuilder
@@ -3812,7 +3818,7 @@ struct VoiceNoteDetailView: View {
         } else if let preview = transcriptionService.transcriptionPreview(for: note.id), !preview.isEmpty {
             Text(ChineseScriptSetting.shared.display(preview))
                 .font(.body)
-                .lineSpacing(6)
+                .lineSpacing(TranscriptTypography.standard.lineSpacing)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("TranscriptionPreview")
@@ -3965,7 +3971,7 @@ struct VoiceNoteDetailView: View {
                 .foregroundStyle(.secondary)
             Text(ChineseScriptSetting.shared.display(preview))
                 .font(.body)
-                .lineSpacing(6)
+                .lineSpacing(TranscriptTypography.standard.lineSpacing)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("TranscriptionPreview")
@@ -4067,7 +4073,7 @@ struct VoiceNoteDetailView: View {
                 searchRanges: searchMatches,
                 currentSearchIndex: currentSearchMatch,
                 searchJump: searchJump,
-                onSeek: { _ in }
+                onSeek: nil, typography: transcriptTypography
             )
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -4542,7 +4548,7 @@ struct SavedTranscriptText: View, Equatable {
     var body: some View {
         Text(text)
             .font(.body)
-            .lineSpacing(6)
+            .lineSpacing(TranscriptTypography.standard.lineSpacing)
             .foregroundStyle(.primary)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)

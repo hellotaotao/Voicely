@@ -305,7 +305,7 @@ struct SettingsView: View {
                 Text("Main Screen Style")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(VoicelyTheme.textPrimary)
-                Text("How the recordings list and recording screen look. Your recordings and transcripts don't change.")
+                Text("Choose how the recordings list looks. Your recordings and transcripts don't change.")
                     .font(.caption)
                     .foregroundStyle(VoicelyTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

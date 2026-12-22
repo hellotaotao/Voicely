@@ -25,8 +25,6 @@ struct VoiceNoteRow: View {
     var searchQuery = ""
     var compact = false
 
-    @ObservedObject private var serifLoader = SerifFontLoader.shared
-
     private var isAwaitingTranscription: Bool {
         note.isAwaitingTranscription || (isPending && !isLocallyTranscribing && !isRemoteTranscribing)
     }
@@ -121,7 +119,6 @@ struct VoiceNoteRow: View {
     }
 
     var body: some View {
-        let _ = serifLoader.revision
         Group {
             switch style {
             case .cards:
@@ -146,7 +143,7 @@ struct VoiceNoteRow: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 titleText
-                    .font(compact ? .system(size: 18, weight: .semibold) : VoicelyTypography.rowTitle(style: .cards))
+                    .font(VoicelyTypography.rowTitle(style: .cards, compact: compact))
                     .foregroundStyle(VoicelyTheme.textPrimary)
                     .lineLimit(1)
 

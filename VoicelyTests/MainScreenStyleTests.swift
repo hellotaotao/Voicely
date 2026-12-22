@@ -6,6 +6,7 @@
 import Foundation
 import SwiftUI
 import Testing
+import UIKit
 @testable import Voicely
 
 struct MainScreenStyleTests {
@@ -173,17 +174,59 @@ struct MainScreenStyleTests {
         #expect(renderer.cgImage != nil)
     }
 
-    @Test func serifLanguageScriptMapsLanguagesCorrectly() {
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "zh-Hans") == .simplifiedChinese)
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "zh_CN") == .simplifiedChinese)
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "zh-Hant") == .traditionalChinese)
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "zh-HK") == .traditionalChinese)
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "zh-TW") == .traditionalChinese)
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "ja") == .japanese)
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "en") == .latin)
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "fr") == .latin)
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "de") == .latin)
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "tr") == .latin)
-        #expect(SerifLanguageScript.script(forLanguageIdentifier: "ko") == .other)
+    @MainActor
+    @Test func onlyTheLibraryWordmarkUsesSerifs() {
+        for style in MainScreenStyle.allCases {
+            let size: CGFloat = style == .cards ? 34 : 32
+            #expect(VoicelyTypography.libraryTitle(style: style) == .system(size: size, weight: .bold, design: .serif))
+        }
+        #expect(VoicelyTypography.noteTitle(compact: true) == .system(size: 24.5, weight: .bold))
+        #expect(VoicelyTypography.noteTitle(compact: false) == .system(size: 30, weight: .bold))
+        #expect(VoicelyTypography.rowTitle(style: .cards) == .system(size: 17, weight: .semibold))
+        #expect(VoicelyTypography.rowTitle(style: .cards, compact: true) == .system(size: 18, weight: .semibold))
+        #expect(VoicelyTypography.rowTitle(style: .list) == .system(size: 16, weight: .semibold))
+    }
+
+    @MainActor
+    @Test func liveAndSavedSpeakerTextUseTheSameBodyAndSpacing() throws {
+        let text = "Hello. 你好。"
+        let speakers = SpeakerTranscript(audioPath: "note.m4a", units: [
+            .init(length: 7, start: 0, speaker: 1),
+            .init(length: 3, start: 1, speaker: 2)
+        ])
+        let presentation = try #require(SpeakerTranscriptPresentation(
+            text: text, speakers: speakers, label: { "Speaker \($0 ?? 0)" }
+        ))
+        // TextKit substitutes the system's CJK font for Chinese glyphs.
+        // Compare with the same words rendered as unstyled system body text.
+        let reference = UITextView(usingTextLayoutManager: false)
+        reference.attributedText = NSAttributedString(
+            string: presentation.text, attributes: [.font: UIFont.preferredFont(forTextStyle: .body)]
+        )
+        for typography in [TranscriptTypography.standard, .reading] {
+            for live in [true, false] {
+                let surface = TranscriptSurface(frame: .zero)
+                let coordinator = TappableTranscriptView.Coordinator(onSeek: live ? nil : { _ in })
+                coordinator.surface = surface
+                coordinator.textView = surface.textView
+                coordinator.typography = typography
+                coordinator.apply(text: text, spans: [], speakerPresentation: presentation,
+                                  trimmedRange: nil, cutLines: [], locale: .current,
+                                  currentTime: nil, followsPlayback: false)
+                let output = try #require(surface.textView.attributedText)
+                for word in ["Hello", "你好"] {
+                    let index = try #require(output.string.range(of: word)?.lowerBound)
+                    let offset = index.utf16Offset(in: output.string)
+                    let attributes = output.attributes(at: offset, effectiveRange: nil)
+                    let font = try #require(attributes[.font] as? UIFont)
+                    let body = try #require(reference.attributedText.attribute(.font, at: offset, effectiveRange: nil) as? UIFont)
+                    #expect(font.pointSize == body.pointSize)
+                    #expect(font.fontName == body.fontName)
+                    #expect((attributes[.paragraphStyle] as? NSParagraphStyle)?.lineSpacing == 6)
+                }
+                #expect(output.string.contains("Speaker 1\nHello"))
+                #expect(output.string.contains("Speaker 2\n你好"))
+            }
+        }
     }
 }

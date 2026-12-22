@@ -25593,60 +25593,60 @@
         }
       }
     },
-    "How the recordings list and recording screen look. Your recordings and transcripts don't change.": {
+    "Choose how the recordings list looks. Your recordings and transcripts don't change.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Aussehen der Aufnahmeliste und des Aufnahmebildschirms. Deine Aufnahmen und Transkripte ändern sich nicht."
+            "value": "Wähle das Aussehen der Aufnahmeliste. Deine Aufnahmen und Transkripte ändern sich nicht."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cómo se ven la lista de grabaciones y la pantalla de grabación. Tus grabaciones y transcripciones no cambian."
+            "value": "Elige cómo se ve la lista de grabaciones. Tus grabaciones y transcripciones no cambian."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’apparence de la liste des enregistrements et de l’écran d’enregistrement. Vos enregistrements et transcriptions restent inchangés."
+            "value": "Choisissez l’apparence de la liste des enregistrements. Vos enregistrements et transcriptions restent inchangés."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "録音リストと録音画面の見た目です。録音や文字起こしの内容は変わりません。"
+            "value": "録音リストの表示方法を選べます。録音や文字起こしの内容は変わりません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "녹음 목록과 녹음 화면의 모양을 바꿉니다. 녹음과 텍스트는 바뀌지 않습니다."
+            "value": "녹음 목록의 표시 방식을 선택하세요. 녹음과 텍스트는 바뀌지 않습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A aparência da lista de gravações e da tela de gravação. Suas gravações e transcrições não mudam."
+            "value": "Escolha a aparência da lista de gravações. Suas gravações e transcrições não mudam."
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "錄音列表和錄音頁的樣子。錄音和文字都不會變。"
+            "value": "選擇錄音列表的顯示方式，不會影響錄音和文字稿。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "录音列表和录音页的样子。录音和文字都不会变。"
+            "value": "选择录音列表的显示方式，不会影响录音和文字稿。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "錄音列表和錄音頁的樣子。錄音和文字都不會變。"
+            "value": "選擇錄音列表的顯示方式，不會影響錄音和文字稿。"
           }
         }
       }

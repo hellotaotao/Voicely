@@ -3449,12 +3449,13 @@ struct VoiceNoteDetailView: View {
         .accessibilityIdentifier(AccessibilityIdentifiers.Detail.audioPlayerCard)
     }
 
-    /// With the sidebar open the Mac's navigation bar over the note is empty, so
-    /// the page takes its place. Otherwise it holds buttons and stays.
+    /// A visible sidebar already provides navigation. Keep the system bar
+    /// when the split view collapses and the live page needs a back button.
     private var hidesNavigationBar: Bool {
         usesInlineRecordingHeader
             || showsWideFinishedLayout
-            || (ProcessInfo.processInfo.isMacCatalystApp && !sidebarIsHidden)
+            || (!sidebarIsHidden && (ProcessInfo.processInfo.isMacCatalystApp
+                || (isRecordingInProgress && horizontalSizeClass == .regular)))
     }
 
     /// iPad and Mac: a fixed top bar with copy and share, the transcript in a

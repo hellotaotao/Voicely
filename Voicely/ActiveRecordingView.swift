@@ -20,6 +20,7 @@ struct ActiveRecordingView<Header: View>: View {
     @ViewBuilder let header: () -> Header
 
     @State private var position = ScrollPosition(edge: .bottom)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -34,10 +35,16 @@ struct ActiveRecordingView<Header: View>: View {
                     if compact {
                         SurfaceCard(padding: 0) {
                             VStack(alignment: .leading, spacing: 0) {
-                                Text("Transcription")
-                                    .font(.headline)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 12)
+                                HStack(spacing: 12) {
+                                    Text("Transcription")
+                                        .font(.headline)
+                                        .layoutPriority(1)
+                                    if showsInlineSpeakers {
+                                        speakerDurations
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
                                 Divider().opacity(0.5)
                                 transcript.padding(16)
                             }
@@ -71,26 +78,35 @@ struct ActiveRecordingView<Header: View>: View {
         .background(compact ? VoicelyTheme.groupedBackground : VoicelyTheme.surface)
     }
 
-    private var transcript: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !speakers.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 16) {
-                        ForEach(speakers) { speaker in
-                            HStack(spacing: 5) {
-                                Circle()
-                                    .fill(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
-                                    .frame(width: 7, height: 7)
-                                Text(speaker.name)
-                                Text(formatCompactSpeakerDuration(speaker.spokenDuration))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                            }
-                            .font(.caption.weight(.medium))
-                        }
+    private var showsInlineSpeakers: Bool {
+        compact && !dynamicTypeSize.isAccessibilitySize && !speakers.isEmpty
+    }
+
+    private var speakerDurations: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 16) {
+                ForEach(speakers) { speaker in
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(VoicelyTheme.speakerColor(forOrderIndex: speaker.orderIndex))
+                            .frame(width: 7, height: 7)
+                        Text(speaker.name)
+                        Text(formatCompactSpeakerDuration(speaker.spokenDuration))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
                     }
+                    .font(.caption.weight(.medium))
                 }
-                .scrollIndicators(.hidden)
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private var transcript: some View {
+        // The speaker text view already has a bottom inset for selection.
+        VStack(alignment: .leading, spacing: showsInlineSpeakers ? 0 : 12) {
+            if !speakers.isEmpty && !showsInlineSpeakers {
+                speakerDurations
             }
 
             if let presentation {
@@ -148,7 +164,6 @@ struct RecordingStatusLabel: View {
 
 private struct PendingTranscriptTailRow: View {
     let isPaused: Bool
-    @State private var position = ScrollPosition(edge: .bottom)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var shimmerDim = false
 

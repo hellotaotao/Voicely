@@ -554,6 +554,13 @@ struct SpeakerTranscriptPresentation: Equatable {
         return NSRange(location: start, length: end - start)
     }
 
+    /// The offset in the source text of the text shown at this location.
+    func sourceLocation(forDisplay location: Int) -> Int? {
+        let index = lowerBound(pieces) { NSMaxRange($0.display) > location }
+        guard index < pieces.count else { return nil }
+        return pieces[index].source.location + max(0, location - pieces[index].display.location)
+    }
+
     func textRanges(in displayRange: NSRange) -> [NSRange] {
         var index = lowerBound(pieces) { NSMaxRange($0.display) > displayRange.location }
         var ranges: [NSRange] = []

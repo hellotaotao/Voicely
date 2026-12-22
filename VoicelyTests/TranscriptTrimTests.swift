@@ -73,6 +73,66 @@ struct TranscriptTrimTests {
         #expect(TranscriptTrim.keptLength(of: map.cut(at: 4), spans: whole) == 11)
     }
 
+    // MARK: Tapped sentences
+
+    private func keptText(_ cut: TranscriptTrimCut, of text: String, spans: [TranscriptSpan]) -> String {
+        (text as NSString).substring(to: TranscriptTrim.keptLength(of: cut, spans: spans))
+    }
+
+    @Test func aTappedSentenceIsCutWhereItStartsNotWhereItsTimeIsEstimated() {
+        let speech = "One. “Two three.”"
+        var whole = [TranscriptSpan(length: speech.utf16.count, start: 0, end: 3)]
+        whole[0].wordTimings = [TranscriptWordTiming(offset: 0, length: 4, start: 0, end: 0.3),
+                                TranscriptWordTiming(offset: 6, length: 3, start: 0.4, end: 0.8),
+                                TranscriptWordTiming(offset: 10, length: 5, start: 2.2, end: 2.9)]
+        let units = TranscriptTimeline.units(text: speech, spans: whole.map { $0.withoutWordTimings() })
+        let map = TrimAlignment(text: speech, spans: whole, speakers: nil, duration: 3)
+        let cut = map.cut(beforeTextAt: units[1].range.location)
+        #expect(keptText(cut, of: speech, spans: whole) == "One. ")
+        #expect(cut.time == 0.4)
+    }
+
+    @Test func aTappedSentenceFollowsTheQuietTail() {
+        let speech = "First one here. Second one here. Third one here."
+        let whole = [TranscriptSpan(length: speech.utf16.count, start: 0, end: 28)]
+        let units = TranscriptTimeline.units(text: speech, spans: whole)
+        var map = TrimAlignment(text: speech, spans: whole, speakers: nil, duration: 28)
+        let before = map.cut(beforeTextAt: units[1].range.location)
+        map.refineEnd(levels: Array(repeating: -20, count: 12) + Array(repeating: -80, count: 16), lastKnownStart: 0)
+        let second = map.cut(beforeTextAt: units[1].range.location)
+        let third = map.cut(beforeTextAt: units[2].range.location)
+        #expect(keptText(second, of: speech, spans: whole) == "First one here. ")
+        #expect(keptText(third, of: speech, spans: whole) == "First one here. Second one here. ")
+        #expect(second.partialLength == before.partialLength)
+        #expect(abs(second.time - before.time * 12 / 28) < 0.001)
+        #expect(second.time < third.time && third.time < 12)
+        // Nudging the waveform from there still finds the same words.
+        let nudged = keptText(map.cut(at: second.time), of: speech, spans: whole)
+        #expect(nudged.trimmingCharacters(in: .whitespaces) == "First one here.")
+    }
+
+    @Test func aTappedSentenceAtASliceStartCutsBetweenSlices() {
+        let map = TrimAlignment(text: text, spans: spans, speakers: nil, duration: 60)
+        #expect(map.cut(beforeTextAt: 4) == TranscriptTrimCut(keptSpans: 1, time: 10))
+        #expect(map.cut(beforeTextAt: 8) == TranscriptTrimCut(keptSpans: 2, time: 20))
+        #expect(map.cut(beforeTextAt: 0) == TranscriptTrimCut(keptSpans: 0, time: 0))
+    }
+
+    @Test func aTapUnderASpeakerHeadingMapsBackToTheSourceText() throws {
+        let speech = "Hello there. Hi. Bye."
+        let people = SpeakerTranscript(audioPath: "a", units: [
+            .init(length: 12, start: 0, speaker: 1), .init(length: 4, start: 5, speaker: 2), .init(length: 5, start: 8, speaker: 1)
+        ])
+        let whole = [TranscriptSpan(length: speech.utf16.count, start: 0, end: 10)]
+        let shown = try #require(SpeakerTranscriptPresentation(text: speech, speakers: people, fallbackSpans: whole,
+                                                              label: { "Speaker \($0 ?? 0)" }))
+        let offsets = shown.playbackUnits.compactMap { shown.sourceLocation(forDisplay: $0.range.location) }
+        #expect(offsets == [0, 13, 17])
+        let map = TrimAlignment(text: speech, spans: whole, speakers: people, duration: 10)
+        #expect(offsets.map { map.cut(beforeTextAt: $0).time } == [0, 5, 8])
+        #expect(keptText(map.cut(beforeTextAt: 17), of: speech, spans: whole) == "Hello there. Hi. ")
+    }
+
     @Test func aSingleWordTimedSliceCanStillLoseItsSilentTail() {
         // English mode: Parakeet's one slice runs to the end of the file, but
         // its word times show where the talking stopped.

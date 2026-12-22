@@ -49,6 +49,8 @@ struct ContentView: View {
     @State private var folderFilter: NoteFolderFilter = .all
     @State private var searchText = ""
     @State private var compactSearchOpen = false
+    /// Set by the magnifier only, so coming back from a note leaves the keyboard down.
+    @State private var compactSearchNeedsFocus = false
     @AppStorage(Qwen3ASRDefaults.selectedLanguageKey) private var languageSetting = "auto"
     @AppStorage(MainScreenStyle.storageKey) private var mainScreenStyle: MainScreenStyle = .cards
     @State private var editingFolderSlot: FolderEditRequest?
@@ -462,6 +464,7 @@ struct ContentView: View {
 
             if !showsCompactSearch {
                 Button {
+                    compactSearchNeedsFocus = true
                     compactSearchOpen = true
                 } label: {
                     Image(systemName: "magnifyingglass")
@@ -488,6 +491,13 @@ struct ContentView: View {
         .padding(.horizontal, 18)
     }
 
+    /// Navigation gives the focus back on return to whatever had it when the
+    /// note opened, so the search keyboard is put away first.
+    private func openInCompactStack(_ noteID: UUID) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        compactNavigationPath = [noteID]
+    }
+
     private var showsCompactSearch: Bool {
         compactSearchOpen || !searchText.isEmpty
     }
@@ -497,7 +507,7 @@ struct ContentView: View {
         compactLibraryToolbar
         if showsCompactSearch {
             HStack(spacing: 10) {
-                LibrarySearchBar(text: $searchText, height: 41, focusOnOpen: compactSearchOpen)
+                LibrarySearchBar(text: $searchText, height: 41, needsFocus: $compactSearchNeedsFocus)
                 Button("Cancel") {
                     searchText = ""
                     compactSearchOpen = false
@@ -589,7 +599,7 @@ struct ContentView: View {
                             transcriptionQueueBar(horizontalInset: horizontalMargin) { noteID in
                                 selectedNoteID = noteID
                                 if opensDetailInCompactStack {
-                                    compactNavigationPath = [noteID]
+                                    openInCompactStack(noteID)
                                 }
                                 withAnimation { proxy.scrollTo(noteID, anchor: .center) }
                             }
@@ -868,7 +878,7 @@ struct ContentView: View {
                 Button {
                     selectedNoteID = note.id
                     if opensDetailInCompactStack {
-                        compactNavigationPath = [note.id]
+                        openInCompactStack(note.id)
                     }
                 } label: {
                     row.foregroundStyle(.primary)
@@ -1916,6 +1926,8 @@ struct VoiceNoteDetailView: View {
     /// Editing the recording at a transcript slice boundary.
     @State private var isChoosingTrim = false
     @State private var trimCut: TranscriptTrimCut?
+    /// The tapped sentence the cut still sits at; nil once the cut is adjusted.
+    @State private var trimSentence: Int?
     @State private var trimAlignment: TrimAlignment?
     @State private var trimHover: (cut: TranscriptTrimCut, action: AudioTrimmer.Action)?
     @State private var trimSummary: (audioPath: String, message: String)?
@@ -2260,10 +2272,10 @@ struct VoiceNoteDetailView: View {
         return NSRange(location: location, length: max(0, total - location))
     }
 
-    private var pickTrimTime: ((TimeInterval) -> Void)? {
+    private var pickTrimSentence: ((Int) -> Void)? {
         guard isChoosingTrim else { return nil }
-        return { time in
-            if let trimAlignment { selectCut(trimAlignment.cut(at: time)) }
+        return { offset in
+            if let trimAlignment { selectCut(trimAlignment.cut(beforeTextAt: offset), sentence: offset) }
         }
     }
 
@@ -2309,12 +2321,13 @@ struct VoiceNoteDetailView: View {
         selectCut(line.cut)
     }
 
-    private func selectCut(_ cut: TranscriptTrimCut) {
+    private func selectCut(_ cut: TranscriptTrimCut, sentence: Int? = nil) {
         guard isChoosingTrim, !isTrimming, canTrim else { return }
         audioPlayer.pause()
         audioPlayer.seek(to: cut.time)
         trimHover = nil
         trimCut = cut
+        trimSentence = sentence
         trimJump += 1
     }
 
@@ -2377,6 +2390,10 @@ struct VoiceNoteDetailView: View {
         if trimCut == alignment.lastWords, alignment.lastWords.time == duration,
            result.1.lastWords != alignment.lastWords, audioPlayer.previewCut == nil {
             selectCut(result.1.lastWords)
+        } else if let sentence = trimSentence, audioPlayer.previewCut == nil {
+            // The same goes for a tapped sentence the quiet tail has moved.
+            let cut = result.1.cut(beforeTextAt: sentence)
+            if cut != trimCut { selectCut(cut, sentence: sentence) }
         }
         if trimCut == nil { trimJump += 1 }
     }
@@ -4033,7 +4050,7 @@ struct VoiceNoteDetailView: View {
                 onSelectCut: selectMarker,
                 pinnedHeight: usesCompactDetailLayout && trimCut == nil ? Self.pinnedPlayerHeight : 0,
                 trimJump: trimJump,
-                onPickTrimTime: pickTrimTime,
+                onPickTrimSentence: pickTrimSentence,
                 onSeek: { time in
                     guard shouldShowAudioPlayerCard else { return }
                     audioPlayer.seek(to: time)
@@ -4058,7 +4075,7 @@ struct VoiceNoteDetailView: View {
                 onSelectCut: selectMarker,
                 pinnedHeight: usesCompactDetailLayout && trimCut == nil ? Self.pinnedPlayerHeight : 0,
                 trimJump: trimJump,
-                onPickTrimTime: pickTrimTime,
+                onPickTrimSentence: pickTrimSentence,
                 onSeek: { time in
                     audioPlayer.seek(to: time)
                     audioPlayer.play()

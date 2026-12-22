@@ -21,7 +21,8 @@ struct LibrarySearchBar: View {
     var prompt: String = String(localized: "Search recordings and transcripts")
     var height: CGFloat = 44
     var cornerRadius: CGFloat = 14
-    var focusOnOpen = false
+    /// Takes the focus once when it appears, then clears the request.
+    var needsFocus: Binding<Bool> = .constant(false)
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -39,7 +40,8 @@ struct LibrarySearchBar: View {
                 .submitLabel(.search)
                 .focused($focused)
                 .task {
-                    if focusOnOpen {
+                    if needsFocus.wrappedValue {
+                        needsFocus.wrappedValue = false
                         await Task.yield()
                         focused = true
                     }

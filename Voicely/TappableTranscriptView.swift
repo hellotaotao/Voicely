@@ -56,9 +56,9 @@ struct TappableTranscriptView: UIViewRepresentable {
     var pinnedHeight: CGFloat = 0
     /// Bumped to scroll to the first cut line.
     var trimJump = 0
-    /// Set while choosing where to trim: a tap reports the estimated start
-    /// of the sentence under it instead of seeking.
-    var onPickTrimTime: ((TimeInterval) -> Void)?
+    /// Set while choosing where to trim: a tap reports where the sentence
+    /// under it starts in the source text instead of seeking.
+    var onPickTrimSentence: ((Int) -> Void)?
     var onSeek: ((TimeInterval) -> Void)?
     var typography: TranscriptTypography = .standard
 
@@ -94,8 +94,8 @@ struct TappableTranscriptView: UIViewRepresentable {
         context.coordinator.onSeek = onSeek
         context.coordinator.onBeginSpeakerRename = onBeginSpeakerRename
         context.coordinator.onSpeakerRenameError = onSpeakerRenameError
-        context.coordinator.onPickTrimTime = onPickTrimTime
-        let isSelectable = onPickTrimTime == nil
+        context.coordinator.onPickTrimSentence = onPickTrimSentence
+        let isSelectable = onPickTrimSentence == nil
         if surface.textView.isSelectable != isSelectable {
             surface.textView.isSelectable = isSelectable
         }
@@ -128,7 +128,7 @@ struct TappableTranscriptView: UIViewRepresentable {
         var onSeek: ((TimeInterval) -> Void)?
         var onBeginSpeakerRename: ((Int) -> SpeakerRenameSession?)?
         var onSpeakerRenameError: ((Error) -> Void)?
-        var onPickTrimTime: ((TimeInterval) -> Void)?
+        var onPickTrimSentence: ((Int) -> Void)?
 
         var onSelectCut: ((TranscriptCutLine) -> Void)?
 
@@ -755,8 +755,11 @@ struct TappableTranscriptView: UIViewRepresentable {
                 for: character, inserting: cutControls.compactMap(\.insertion)
             ) else { return }
             guard let index = TranscriptTimeline.unitIndex(containing: location, in: units) else { return }
-            if let onPickTrimTime {
-                onPickTrimTime(units[index].start)
+            if let onPickTrimSentence {
+                let start = units[index].range.location
+                if let offset = builtSpeakers.map({ $0.sourceLocation(forDisplay: start) }) ?? start {
+                    onPickTrimSentence(offset)
+                }
                 return
             }
             let seekTime = TranscriptTimeline.seekTime(for: units[index])

@@ -73,8 +73,12 @@ struct TrimPanel: View {
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 10)
-        .background(VoicelyTheme.surface, in: UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24))
-        .shadow(color: .black.opacity(0.08), radius: 8, y: -2)
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+                .fill(VoicelyTheme.surface)
+                .shadow(color: .black.opacity(0.08), radius: 8, y: -2)
+                .ignoresSafeArea(edges: .bottom)
+        }
         .disabled(line.isBusy)
         .onDisappear { if player.previewCut != nil { player.pause() } }
         .confirmationDialog("Trim Recording", isPresented: Binding(

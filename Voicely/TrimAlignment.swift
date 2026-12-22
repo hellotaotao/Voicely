@@ -6,13 +6,20 @@ struct TrimAlignment: Sendable {
     private var boundaries: [TranscriptTrimCut]
     /// Only estimates based on the file's end need rescaling when a quiet
     /// tail is detected. Never move a known word or speaker start.
-    private var tailEstimates: (first: Int, start: Double, end: Double)?
+    private var tailEstimates: (first: Int, offset: Int, start: Double, end: Double)?
+    /// Where each word, speaker unit or sentence starts, in the text and in
+    /// the audio, closed by the end of the text. A tapped sentence is cut here.
+    private var starts: [(offset: Int, time: Double)] = []
+    private let text: String
+    private let spanLengths: [Int]
     let suggestions: [TranscriptTrimCut]
     private(set) var lastWords: TranscriptTrimCut
     let duration: TimeInterval
 
     init(text: String, spans: [TranscriptSpan], speakers: SpeakerTranscript?, duration: TimeInterval) {
         self.duration = duration
+        self.text = text
+        spanLengths = spans.map(\.length)
         suggestions = TranscriptTrim.cuts(spans: spans, duration: duration)
         let end = TranscriptTrim.afterLastWords(in: suggestions, spans: spans)
         // If the last span includes room noise, the end is still a selectable
@@ -47,16 +54,17 @@ struct TrimAlignment: Sendable {
                     units.append((label.offset - offset, label.start, nil))
                 }
                 if index == spans.count - 1, let last = units.last {
-                    tailEstimates = (points.count + units.count - 1, last.start, span.end)
+                    tailEstimates = (points.count + units.count - 1, offset + last.offset, last.start, span.end)
                 }
             } else {
                 if index == spans.count - 1 {
-                    tailEstimates = (points.count, span.start, span.end)
+                    tailEstimates = (points.count, offset, span.start, span.end)
                 }
                 for sentence in TranscriptTimeline.units(text: piece, spans: [span]) {
                     units.append((sentence.range.location, sentence.start, nil))
                 }
             }
+            starts += units.map { (offset + $0.offset, $0.start) }
             for i in units.indices {
                 let next = i + 1 < units.count ? units[i + 1] : nil
                 let stop = units[i].end ?? next?.start ?? span.end
@@ -69,6 +77,7 @@ struct TrimAlignment: Sendable {
             offset = upper
         }
         boundaries = points
+        starts.append((offset, spans.last?.end ?? 0))
     }
 
     /// Some untimed transcripts cover the entire file, including silence.
@@ -87,6 +96,9 @@ struct TrimAlignment: Sendable {
                 let estimate = tail.start + (boundaries[i].time - tail.start) * scale
                 boundaries[i].time = max(i > 0 ? boundaries[i - 1].time : 0, estimate)
             }
+            for i in starts.indices where starts[i].offset > tail.offset {
+                starts[i].time = tail.start + (starts[i].time - tail.start) * scale
+            }
         }
         lastWords.time = time
     }
@@ -104,6 +116,47 @@ struct TrimAlignment: Sendable {
         var result = boundaries[low - 1]
         result.time = time
         return result
+    }
+
+    /// The cut right before the sentence at this UTF-16 offset. Its text is
+    /// chosen by position: the start time shown for a sentence can be an
+    /// estimate that word times or a detected quiet tail disagree with.
+    func cut(beforeTextAt offset: Int) -> TranscriptTrimCut {
+        let source = text as NSString
+        var location = max(0, offset)
+        while location < source.length, isBlank(source, location..<(location + 1), in: .whitespacesAndNewlines) { location += 1 }
+        guard location < source.length else { return lastWords }
+        let time = min(duration, max(0, startTime(at: location, in: source)))
+        var spanStart = 0
+        for (index, length) in spanLengths.enumerated() {
+            if location < spanStart + length {
+                // Only blanks before it: the whole span goes with the sentence.
+                if isBlank(source, spanStart..<location, in: .whitespacesAndNewlines) {
+                    return TranscriptTrimCut(keptSpans: index, time: time)
+                }
+                return TranscriptTrimCut(keptSpans: index + 1, time: time, partialLength: location - spanStart)
+            }
+            spanStart += length
+        }
+        return lastWords
+    }
+
+    private func startTime(at location: Int, in source: NSString) -> TimeInterval {
+        let next = starts.firstIndex { $0.offset >= location } ?? starts.count
+        // Word ranges leave out quotes and other marks around the word.
+        if next < starts.count, isBlank(source, location..<starts[next].offset, in: Self.unspoken) { return starts[next].time }
+        guard next > 0 else { return starts.first?.time ?? 0 }
+        let before = starts[next - 1]
+        if next == starts.count || isBlank(source, before.offset..<location, in: Self.unspoken) { return before.time }
+        let after = starts[next]
+        let fraction = Double(location - before.offset) / Double(after.offset - before.offset)
+        return before.time + fraction * (after.time - before.time)
+    }
+
+    private static let unspoken = CharacterSet.alphanumerics.inverted
+
+    private func isBlank(_ source: NSString, _ range: Range<Int>, in blanks: CharacterSet) -> Bool {
+        source.substring(with: NSRange(range)).unicodeScalars.allSatisfy(blanks.contains)
     }
 }
 

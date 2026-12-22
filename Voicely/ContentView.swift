@@ -2366,6 +2366,12 @@ struct VoiceNoteDetailView: View {
         guard !Task.isCancelled, trimSuggestionInput == input, let result else { return }
         trimAlignment = result.1
         trimSuggestions = (input, result.0, result.1)
+        // A tap on the end shortcut can beat the scan. Replace only the
+        // uncuttable file-end placeholder, never a user's adjusted position.
+        if trimCut == alignment.lastWords, alignment.lastWords.time == duration,
+           result.1.lastWords != alignment.lastWords, audioPlayer.previewCut == nil {
+            selectCut(result.1.lastWords)
+        }
         if trimCut == nil { trimJump += 1 }
     }
 

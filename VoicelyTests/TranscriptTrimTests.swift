@@ -54,7 +54,23 @@ struct TranscriptTrimTests {
         #expect(map.lastWords.time == 60)
         map.refineEnd(levels: levels, lastKnownStart: 2)
         #expect(map.lastWords.time == 4.5)
+        let earlier = map.cut(at: map.lastWords.time - 0.5)
+        #expect(TranscriptTrim.keptLength(of: earlier, spans: whole) == 11)
+        #expect(map.cut(at: 2).partialLength == 4)
         #expect(TranscriptTrim.keptLength(of: map.cut(at: 5), spans: whole) == 11)
+    }
+
+    @Test func refiningTheTailPreservesTheFinalSpeakersRealStart() {
+        let speakers = SpeakerTranscript(audioPath: "old", units: [
+            .init(length: 4, start: 0, speaker: 1),
+            .init(length: 7, start: 3, speaker: 2)
+        ])
+        let whole = [TranscriptSpan(length: 11, start: 0, end: 60)]
+        var map = TrimAlignment(text: text, spans: whole, speakers: speakers, duration: 60)
+        map.refineEnd(levels: [-20, -19, -30, -20] + Array(repeating: -80, count: 56), lastKnownStart: 3)
+        #expect(map.lastWords.time == 4.5)
+        #expect(map.cut(at: 3).partialLength == 4)
+        #expect(TranscriptTrim.keptLength(of: map.cut(at: 4), spans: whole) == 11)
     }
 
     @Test func aSingleWordTimedSliceCanStillLoseItsSilentTail() {

@@ -3,7 +3,10 @@ import Foundation
 /// A fine cut keeps the exact audio position. Only the text is rounded, to a
 /// whole aligned word or (without word timings) a sentence or speaker unit.
 struct TrimAlignment: Sendable {
-    private let boundaries: [TranscriptTrimCut]
+    private var boundaries: [TranscriptTrimCut]
+    /// Only estimates based on the file's end need rescaling when a quiet
+    /// tail is detected. Never move a known word or speaker start.
+    private var tailEstimates: (first: Int, start: Double, end: Double)?
     let suggestions: [TranscriptTrimCut]
     private(set) var lastWords: TranscriptTrimCut
     let duration: TimeInterval
@@ -43,7 +46,13 @@ struct TrimAlignment: Sendable {
                 for label in labels[firstLabel..<cursor] {
                     units.append((label.offset - offset, label.start, nil))
                 }
+                if index == spans.count - 1, let last = units.last {
+                    tailEstimates = (points.count + units.count - 1, last.start, span.end)
+                }
             } else {
+                if index == spans.count - 1 {
+                    tailEstimates = (points.count, span.start, span.end)
+                }
                 for sentence in TranscriptTimeline.units(text: piece, spans: [span]) {
                     units.append((sentence.range.location, sentence.start, nil))
                 }
@@ -70,6 +79,15 @@ struct TrimAlignment: Sendable {
               let last = levels.lastIndex(where: { $0 > -48 }) else { return }
         let time = Double(last + 1) + TranscriptTrim.lastWordPadding
         guard time > lastKnownStart, duration - time >= TranscriptTrim.minimumRemoved else { return }
+        if let tail = tailEstimates {
+            let audibleEnd = Double(last + 1)
+            guard audibleEnd > tail.start, tail.end > audibleEnd else { return }
+            let scale = (audibleEnd - tail.start) / (tail.end - tail.start)
+            for i in tail.first..<boundaries.count {
+                let estimate = tail.start + (boundaries[i].time - tail.start) * scale
+                boundaries[i].time = max(i > 0 ? boundaries[i - 1].time : 0, estimate)
+            }
+        }
         lastWords.time = time
     }
 

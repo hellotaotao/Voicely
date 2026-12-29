@@ -2334,6 +2334,7 @@ struct VoiceNoteDetailView: View {
     private func beginChoosingTrim() {
         audioPlayer.pause()
         trimCut = nil
+        trimSentence = nil
         trimHover = nil
         isChoosingTrim = true
         trimJump += 1
@@ -2344,6 +2345,7 @@ struct VoiceNoteDetailView: View {
         isChoosingTrim = false
         isFindingTrimSuggestions = false
         trimCut = nil
+        trimSentence = nil
         trimAlignment = nil
         trimHover = nil
     }

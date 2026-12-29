@@ -1897,6 +1897,7 @@ struct VoiceNoteDetailView: View {
     @EnvironmentObject var transcriptionService: TranscriptionService
     @State private var speakerPresentation: SpeakerTranscriptPresentation?
     @State private var liveSpeakers: [NoteSpeakerSummary.Entry] = []
+    @State private var speakerCount = 0
     @State private var speakerPlaybackTimeline: SpeakerPlaybackTimeline?
     @State private var speakerNameEditRequest: SpeakerNameEditRequest?
     @State private var speakerRenameError: String?
@@ -2166,6 +2167,7 @@ struct VoiceNoteDetailView: View {
             SpeakerPlaybackTimeline(input: input, spans: $0.map { $0.withoutWordTimings() }, timedSpans: $0)
         }
         let speakers = note.speakerTranscript
+        speakerCount = Set(speakers?.units.compactMap(\.speaker) ?? []).count
         if isRecordingInProgress, let speakers {
             liveSpeakers = NoteSpeakerSummary.build(
                 text: note.displayTranscription, speakers: speakers, spans: spans,
@@ -2939,10 +2941,6 @@ struct VoiceNoteDetailView: View {
         }
     }
 
-    private var wideSpeakerCount: Int {
-        Set(note.speakerTranscript?.units.compactMap(\.speaker) ?? []).count
-    }
-
     private var wideHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
             editableNoteTitle
@@ -2954,9 +2952,9 @@ struct VoiceNoteDetailView: View {
                     Text(NoteRowDuration.display(duration))
                         .monospacedDigit()
                 }
-                if wideSpeakerCount > 1 {
+                if speakerCount > 1 {
                     Text(verbatim: "·")
-                    Text("\(wideSpeakerCount) speakers")
+                    Text("\(speakerCount) speakers")
                 }
                 if let folderName {
                     Text(folderName)

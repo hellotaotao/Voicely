@@ -74,7 +74,8 @@ struct ParakeetWordTimingTests {
         #expect(note.transcriptSpans?.first?.length == 4)
         note.audioFilePath = "original.m4a"
         note.applyEditedTranscript("Said.")
-        #expect(note.transcriptSpans?.first?.wordTimings == nil)
+        // A corrected word keeps its time.
+        #expect(note.transcriptSpans?.first?.wordTimings == [.init(offset: 0, length: 4, start: 1, end: 2)])
     }
 
     @Test func wordTimesUseCompactJSONForLongRecordings() throws {

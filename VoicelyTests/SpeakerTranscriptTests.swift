@@ -270,7 +270,7 @@ struct SpeakerTranscriptTests {
         #expect(note.speakerTranscript == nil)
         note.transcription = "Hi."
         note.applyEditedTranscript("Hi!")
-        #expect(note.speakerTranscript == nil)
+        #expect(note.speakerTranscript?.units == [.init(length: 3, start: 1, speaker: 1)])
         note.transcriptSpansData = originalData
         note.transcription = "Hi."
         #expect(note.transcriptSpans == spans("Hi."))

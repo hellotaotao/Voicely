@@ -199,11 +199,14 @@ extension VoiceNote {
         audioFilePath = path
     }
 
-    /// Saves text the user edited, carrying the timeline across the edit.
+    /// Saves text the user edited, carrying the timeline and the speaker
+    /// labels across the edit.
     func applyEditedTranscript(_ text: String) {
         guard text != transcription else { return }
         let spans = transcriptSpans.flatMap { TranscriptTimeline.reanchored($0, from: transcription, to: text) }
+        let speakers = speakerTranscript.flatMap { TranscriptTimeline.reanchored($0, from: transcription, to: text) }
         setTranscript(text, spans: spans)
+        if let speakers { setSpeakerTranscript(speakers) }
     }
 
     func updateDuration(_ resolvedDuration: TimeInterval, forAudioPath path: String) {

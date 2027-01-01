@@ -923,7 +923,7 @@ struct ContentView: View {
             usesCompactRecordingNavigation: usesCompactRecordingNavigation,
             hasNavigationBar: hasNavigationBar,
             folderName: folders.folder(forSlot: note.folderSlot)?.name,
-            moveToFolderMenu: AnyView(moveToFolderMenu(for: note)),
+            moveToFolderMenu: { AnyView(moveToFolderMenu(for: note)) },
             onDelete: { deleteNote(note) },
             onShowSidebar: usesSplitLayout ? {
                 withAnimation { splitColumnVisibility = .all }
@@ -1900,7 +1900,7 @@ struct VoiceNoteDetailView: View {
     var hasNavigationBar = true
     /// The wide layout's folder tag and "More" menu actions, which belong to the library.
     var folderName: String? = nil
-    var moveToFolderMenu: AnyView? = nil
+    var moveToFolderMenu: (() -> AnyView)? = nil
     var onDelete: (() -> Void)? = nil
     /// Shown in the wide layout's top bar while the sidebar is hidden.
     var onShowSidebar: (() -> Void)? = nil
@@ -1956,6 +1956,12 @@ struct VoiceNoteDetailView: View {
     @State private var trimUndoRecord: AudioTrimRecord?
     /// Titles of the split-off recordings an undo would delete, while asking.
     @State private var undoTrimDeletedTitles: [String]?
+    @State private var transcriptEdit: TranscriptEdit?
+    @State private var transcriptEditStart: Int?
+    /// The transcript changed during the edit; the user picks one version.
+    @State private var showingEditConflict = false
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var isLocallyTranscribing: Bool {
         transcriptionService.isLocallyTranscribing(note)
@@ -2214,18 +2220,21 @@ struct VoiceNoteDetailView: View {
     private var speakerLabelingControls: some View {
         if !isChoosingTrim {
             if speakerPresentation != nil {
-                Menu {
-                    Button("Edit Speaker Names", action: editSpeakerNames)
-                        .disabled(!canEditSpeakerNames)
-                        .accessibilityIdentifier("EditSpeakerNames")
-                    Button("Remove Speaker Labels", role: .destructive, action: removeSpeakerLabels)
-                } label: {
-                    Label("Speaker Labels", systemImage: "person.2.wave.2")
-                        .font(.footnote.weight(.medium))
+                PlaybackSteadyMenu(isPlaying: audioPlayer.isPlaying, state: menuState) {
+                    Menu {
+                        Button("Edit Speaker Names", action: editSpeakerNames)
+                            .disabled(!canEditSpeakerNames)
+                            .accessibilityIdentifier("EditSpeakerNames")
+                        Button("Remove Speaker Labels", role: .destructive, action: removeSpeakerLabels)
+                    } label: {
+                        Label("Speaker Labels", systemImage: "person.2.wave.2")
+                            .font(.footnote.weight(.medium))
+                    }
+                    .fixedSize()
+                    .menuStyle(.borderlessButton)
+                    .accessibilityIdentifier("SpeakerLabelsMenu")
                 }
-                .fixedSize()
-                .menuStyle(.borderlessButton)
-                .accessibilityIdentifier("SpeakerLabelsMenu")
+                .equatable()
             }
         }
         speakerLabelingError
@@ -2242,6 +2251,90 @@ struct VoiceNoteDetailView: View {
         }
     }
 
+    // MARK: Edit the text
+
+    private var isEditing: Bool { transcriptEdit != nil }
+
+    /// A run or a trim that finishes during an edit would replace it, so the
+    /// edit waits for them, and they can't start while it is open.
+    private var canEditText: Bool {
+        hasVisibleTranscript && !isEditing && !isChoosingTrim && !isTrimming && !isTranscribingHere
+            && !isAwaitingTranscription && !isRemoteTranscribing && !shouldShowPendingState
+    }
+
+    private var editTextButton: some View {
+        Button(action: beginEditing) {
+            Label("Edit Text", systemImage: "square.and.pencil")
+        }
+        .disabled(!canEditText)
+        .accessibilityIdentifier(AccessibilityIdentifiers.Detail.editTextButton)
+    }
+
+    private func beginEditing() {
+        guard canEditText else { return }
+        transcriptEditStart = editStartLocation
+        transcriptEdit = TranscriptEdit(note: note)
+    }
+
+    /// Opens the editor at the search match or the sentence last played.
+    private var editStartLocation: Int? {
+        if searchMatches.indices.contains(currentSearchMatch) { return searchMatches[currentSearchMatch].location }
+        guard audioPlayer.currentTime > 0, let spans = trimSpans else { return nil }
+        let units = TranscriptTimeline.units(text: note.transcription, spans: spans)
+        return TranscriptTimeline.unitIndex(at: audioPlayer.currentTime, in: units).map { units[$0].range.location }
+    }
+
+    /// Done, and leaving the page: the edit is saved either way.
+    private func endEditing() {
+        transcriptEdit?.save()
+        transcriptEdit = nil
+        showingEditConflict = false
+    }
+
+    private var doneEditingButton: some View {
+        Button("Done", action: endEditing)
+            .fontWeight(.semibold)
+            .tint(VoicelyTheme.accent)
+            .accessibilityIdentifier(AccessibilityIdentifiers.Detail.doneEditingButton)
+    }
+
+    /// Covers the page, which keeps its scroll position for when the edit ends.
+    private var editingPage: some View {
+        GeometryReader { geometry in
+            VStack(spacing: 0) {
+                if hidesNavigationBar || !hasNavigationBar {
+                    HStack {
+                        Text("Edit Text").font(.headline)
+                        Spacer(minLength: 12)
+                        doneEditingButton
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .modifier(WindowControlsClearance())
+                    .padding(.horizontal, usesCompactDetailLayout ? 16 : Self.wideSidePadding)
+                    .frame(height: 60)
+                }
+                if usesCompactDetailLayout, shouldShowAudioPlayerCard, verticalSizeClass != .compact {
+                    pinnedPlayerCard
+                }
+                if let transcriptEdit {
+                    TranscriptEditor(edit: transcriptEdit, startLocation: transcriptEditStart)
+                        .id(ObjectIdentifier(transcriptEdit))
+                        .frame(maxWidth: Self.wideColumnWidth)
+                        .padding(.horizontal, usesCompactDetailLayout ? 12 : Self.wideSidePadding)
+                }
+                if !usesCompactDetailLayout, shouldShowAudioPlayerCard {
+                    widePlayerBar
+                        .padding(.horizontal, Self.wideSidePadding)
+                        .padding(.vertical, 12)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The recording bar is anchored to the screen edge rather than the safe area.
+            .padding(.bottom, max(0, floatingBarClearance - geometry.safeAreaInsets.bottom))
+        }
+        .background(VoicelyTheme.surface)
+    }
+
     // MARK: Trim the end
 
     private var trimDuration: TimeInterval {
@@ -2256,7 +2349,7 @@ struct VoiceNoteDetailView: View {
     /// Only a finished transcript with a timeline can be cut, and only while
     /// nothing else is writing to the note.
     private var canTrim: Bool {
-        shouldShowAudioPlayerCard && hasVisibleTranscript && !isTranscribingHere
+        shouldShowAudioPlayerCard && hasVisibleTranscript && !isEditing && !isTranscribingHere
             && !isAwaitingTranscription && !isRemoteTranscribing && !shouldShowPendingState
             && trimSpans?.isEmpty == false && trimDuration >= 0.2
     }
@@ -2455,7 +2548,7 @@ struct VoiceNoteDetailView: View {
     }
 
     private var canUndoTrim: Bool {
-        !isTrimming && !isTranscribingHere && !isAwaitingTranscription && !isRemoteTranscribing
+        !isEditing && !isTrimming && !isTranscribingHere && !isAwaitingTranscription && !isRemoteTranscribing
     }
 
     /// Undo also deletes the recordings split off this one, edits and all, so
@@ -2881,10 +2974,25 @@ struct VoiceNoteDetailView: View {
         .accessibilityLabel(label)
     }
 
+    /// What the menus on this page show, apart from the note's own properties.
+    private var menuState: [AnyHashable] {
+        [note.id, canEditText, canEditSpeakerNames, speakerPresentation != nil, speakerCount,
+         isTranscribingHere, isAwaitingTranscription, isRemoteTranscribing, isTrimming, isRecordingInProgress,
+         hasTranscribableAudio, shouldShowPrimaryTranscribeActionInBody, shouldShowTakeOverAction,
+         retranscribeModelHint, folderName, note.folderSlot]
+    }
+
     private var wideMoreMenu: some View {
+        PlaybackSteadyMenu(isPlaying: audioPlayer.isPlaying, state: menuState) { wideMoreMenuContent }
+            .equatable()
+    }
+
+    private var wideMoreMenuContent: some View {
         Menu {
+            editTextButton
+
             if let moveToFolderMenu {
-                moveToFolderMenu
+                moveToFolderMenu()
             }
 
             wideTranscriptionActions
@@ -2930,7 +3038,7 @@ struct VoiceNoteDetailView: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .accessibilityLabel("More")
-        .accessibilityIdentifier("NoteMoreMenu")
+        .accessibilityIdentifier(AccessibilityIdentifiers.Detail.moreMenu)
     }
 
     /// Transcribe, take over or re-transcribe, as the transcript's header offered them.
@@ -3213,20 +3321,50 @@ struct VoiceNoteDetailView: View {
                 .contentShape(Rectangle())
         }
         .accessibilityIdentifier(AccessibilityIdentifiers.Detail.shareTranscriptionButton)
+        PlaybackSteadyMenu(isPlaying: audioPlayer.isPlaying, state: menuState) {
+            Menu {
+                editTextButton
+            } label: {
+                Label("More", systemImage: "ellipsis")
+                    .frame(minWidth: hasNavigationBar ? nil : 44, minHeight: hasNavigationBar ? nil : 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier(AccessibilityIdentifiers.Detail.moreMenu)
+        }
+        .equatable()
     }
 
     private var detailPage: some View {
         detailBodyContent
+        .accessibilityHidden(isEditing)
+        .overlay {
+            if isEditing { editingPage }
+        }
         .background(VoicelyTheme.groupedBackground)
         .accessibilityIdentifier(AccessibilityIdentifiers.Detail.screen)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(hidesNavigationBar ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
-            if showsCompactTranscriptActions {
+            if isEditing {
+                ToolbarItem(placement: .topBarTrailing) { doneEditingButton }
+            } else if showsCompactTranscriptActions {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     compactTranscriptActions
                 }
             }
+        }
+        .alert("The transcript changed while you were editing.", isPresented: $showingEditConflict) {
+            Button("Keep My Edit") { transcriptEdit?.keepOverNewerText() }
+            Button("Use the New Text", role: .destructive) { transcriptEdit = nil }
+        } message: {
+            Text("It was updated on another device or by a new transcription. Keeping your edit replaces that text.")
+        }
+        .onChange(of: note.transcription) { _, _ in
+            if let edit = transcriptEdit, edit.note.id == note.id, edit.isOutdated { showingEditConflict = true }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // The app can be ended in the background without another chance to save.
+            if phase != .active { transcriptEdit?.save() }
         }
         .sheet(isPresented: $showingShareSheet) {
             ShareSheet(activityItems: [transcriptForSharing])
@@ -3271,7 +3409,10 @@ struct VoiceNoteDetailView: View {
             Text(Self.undoTrimDeletionMessage(titles: titles))
         }
         .task(id: trimSuggestionInput) { await findTrimSuggestions() }
-        .onDisappear { if isChoosingTrim { endChoosingTrim() } }
+        .onDisappear {
+            if isChoosingTrim { endChoosingTrim() }
+            endEditing()
+        }
         .onChange(of: speakerPresentationInput, initial: true) { old, new in
             if old != new, isChoosingTrim, !isTrimming { endChoosingTrim() }
             if old.noteID != new.noteID {
@@ -3331,6 +3472,12 @@ struct VoiceNoteDetailView: View {
                         }
                         try? await Task.sleep(nanoseconds: 250_000_000)
                     }
+                }
+            }
+            if AppRuntime.isDemoMode, ProcessInfo.processInfo.environment["VOICELY_DEMO_EDIT"] == "1" {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1))
+                    beginEditing()
                 }
             }
             if AppRuntime.isDemoMode, ProcessInfo.processInfo.environment["VOICELY_DEMO_COPIED"] == "1" {
@@ -3393,6 +3540,7 @@ struct VoiceNoteDetailView: View {
         }
         .onChange(of: note.id) { _, _ in
             showsCurrentTranscriptDuringRetranscription = false
+            endEditing()
             endChoosingTrim()
             refreshTrimUndo()
             refreshRetainedAttempts()
@@ -4195,7 +4343,7 @@ struct VoiceNoteDetailView: View {
 
     private func requestTranscription(force: Bool = false, takeOver: Bool = false, language: RunLanguageStore.Entry? = nil) {
         // A trim writing new audio for this note commits first.
-        guard !isTrimming else { return }
+        guard !isTrimming, !isEditing else { return }
         guard hasTranscribableAudio else { return }
         guard transcriptionService.isReadyToTranscribe() else {
             showLoadModelPrompt = true
@@ -4433,6 +4581,21 @@ private struct TopScrollEdgeEffectHidden: ViewModifier {
 
 /// Moves a custom top bar clear of the close, minimize and resize buttons that
 /// iPadOS 26 and later lay over the top leading corner of a windowed app.
+/// Playback redraws the page several times a second, and a menu rebuilt that
+/// often ignores taps on its items. While audio plays, this one is rebuilt
+/// only when what it shows changes.
+private struct PlaybackSteadyMenu<Content: View>: View, Equatable {
+    let isPlaying: Bool
+    let state: [AnyHashable]
+    @ViewBuilder let content: () -> Content
+
+    var body: some View { content() }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.isPlaying && rhs.isPlaying && lhs.state == rhs.state
+    }
+}
+
 private struct WindowControlsClearance: ViewModifier {
     func body(content: Content) -> some View {
         #if targetEnvironment(macCatalyst)

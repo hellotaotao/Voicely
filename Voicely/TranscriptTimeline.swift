@@ -154,7 +154,8 @@ enum TranscriptTimeline {
     /// span's times. A change that crosses a boundary between spans leaves no way
     /// to know where the boundary now falls, so the spans it touches merge into
     /// one that runs from the first one's start to the last one's end. A span
-    /// whose text is deleted entirely is dropped.
+    /// whose text is deleted entirely is dropped. Words keep their times, except
+    /// those a change merged with a neighbor.
     static func reanchored(_ spans: [TranscriptSpan], from oldText: String, to newText: String) -> [TranscriptSpan]? {
         guard fits(spans, oldText) else { return nil }
         if oldText == newText { return spans }
@@ -188,8 +189,64 @@ enum TranscriptTimeline {
         }
         current.length = new.count - currentStart
         if current.length > 0 { result.append(current) }
-        // Coarse slice times can survive a text edit; precise word offsets can't.
-        return fits(result, newText) ? result.map { $0.withoutWordTimings() } : nil
+        guard fits(result, newText) else { return nil }
+        return withWords(of: spans, through: hunks, in: result)
+    }
+
+    /// Moves each word to where its text now is. A corrected word keeps its time.
+    private static func withWords(of spans: [TranscriptSpan], through hunks: [Hunk],
+                                  in result: [TranscriptSpan]) -> [TranscriptSpan] {
+        var words: [TranscriptWordTiming] = []
+        var offset = 0
+        for span in spans {
+            for word in span.wordTimings ?? [] {
+                let lower = offset + word.offset
+                guard let start = mappedBoundary(lower, through: hunks),
+                      let end = mappedBoundary(lower + word.length, through: hunks), end > start else { continue }
+                words.append(TranscriptWordTiming(offset: start, length: end - start, start: word.start, end: word.end))
+            }
+            offset += span.length
+        }
+        var next = 0
+        offset = 0
+        return result.map { span in
+            var span = span
+            var own: [TranscriptWordTiming] = []
+            while next < words.count, words[next].offset < offset + span.length {
+                var word = words[next]
+                word.offset -= offset
+                if word.offset >= 0, word.offset + word.length <= span.length { own.append(word) }
+                next += 1
+            }
+            span.wordTimings = own.isEmpty ? nil : own
+            offset += span.length
+            return span
+        }
+    }
+
+    /// Carries speaker labels across a user edit. Text that replaces the end of
+    /// one speaker's words and the start of the next one's goes to the first.
+    /// Nil when nothing of the old text is left to say who is speaking.
+    static func reanchored(_ speakers: SpeakerTranscript, from oldText: String, to newText: String) -> SpeakerTranscript? {
+        let old = Array(oldText.utf16), new = Array(newText.utf16)
+        let hunks = changedHunks(from: old, to: new)
+        guard speakers.fits(text: oldText), !new.isEmpty, hunks.first?.old != old.indices else { return nil }
+        var result = speakers
+        result.units = []
+        var offset = 0
+        var start = 0
+        for (index, unit) in speakers.units.enumerated() {
+            offset += unit.length
+            let end = index == speakers.units.count - 1 ? new.count
+                : mappedBoundary(offset, through: hunks)
+                    ?? hunks.first { $0.old.contains(offset) }?.new.upperBound ?? start
+            guard end > start else { continue }
+            var moved = unit
+            moved.length = end - start
+            result.units.append(moved)
+            start = end
+        }
+        return result.fits(text: newText) ? result : nil
     }
 
     /// One contiguous change: `old` characters replaced by `new` ones.
@@ -210,7 +267,7 @@ enum TranscriptTimeline {
         let newMiddle = new[prefix..<(new.count - suffix)]
         if oldMiddle.isEmpty && newMiddle.isEmpty { return [] }
         if oldMiddle.isEmpty || newMiddle.isEmpty || oldMiddle.count * newMiddle.count > maxDiffWork {
-            return [Hunk(old: prefix..<(old.count - suffix), new: prefix..<(new.count - suffix))]
+            return settled([Hunk(old: prefix..<(old.count - suffix), new: prefix..<(new.count - suffix))], old: old, new: new)
         }
 
         var removed = Set<Int>()
@@ -239,7 +296,42 @@ enum TranscriptTimeline {
                 j += 1
             }
         }
-        return hunks
+        return settled(hunks, old: old, new: new)
+    }
+
+    /// Removing "two " from "two three" can also be read as removing "wo t".
+    /// Puts each pure insertion or removal at the start of a sentence or word
+    /// where the text allows it, so that its neighbors stay whole.
+    private static func settled(_ hunks: [Hunk], old: [UInt16], new: [UInt16]) -> [Hunk] {
+        var result = hunks
+        for (index, hunk) in hunks.enumerated() where hunk.old.isEmpty != hunk.new.isEmpty {
+            let text = hunk.new.isEmpty ? old : new
+            let range = hunk.new.isEmpty ? hunk.old : hunk.new
+            let room = hunk.old.lowerBound - (index > 0 ? result[index - 1].old.upperBound : 0)
+            let roomAfter = (index + 1 < hunks.count ? hunks[index + 1].old.lowerBound : old.count) - hunk.old.upperBound
+            func score(_ shift: Int) -> Int {
+                let start = range.lowerBound + shift
+                guard start > 0 else { return 2 }
+                if terminators.contains(text[start - 1]) { return 2 }
+                return text[start - 1] == space ? 1 : 0
+            }
+            var best = 0, bestScore = score(0)
+            var shift = 0
+            while -shift < room, bestScore < 2,
+                  text[range.lowerBound + shift - 1] == text[range.upperBound + shift - 1] {
+                shift -= 1
+                if score(shift) > bestScore { best = shift; bestScore = score(shift) }
+            }
+            shift = 0
+            while shift < roomAfter, bestScore < 2,
+                  text[range.lowerBound + shift] == text[range.upperBound + shift] {
+                shift += 1
+                if score(shift) > bestScore { best = shift; bestScore = score(shift) }
+            }
+            result[index] = Hunk(old: (hunk.old.lowerBound + best)..<(hunk.old.upperBound + best),
+                                 new: (hunk.new.lowerBound + best)..<(hunk.new.upperBound + best))
+        }
+        return result
     }
 
     /// About a quarter second of diffing on a phone; real edits stay far below.

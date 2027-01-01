@@ -424,19 +424,23 @@ struct ContentView: View {
                 .tint(VoicelyTheme.accent)
                 .frame(minHeight: 40)
 
-            Button {
-                withAnimation { splitColumnVisibility = .detailOnly }
-            } label: {
-                Image(systemName: "sidebar.left")
-                    .font(.system(size: 17))
-                    .foregroundStyle(VoicelyTheme.accent)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
+            // A narrow iPad window shows the list alone, with no sidebar to hide.
+            if horizontalSizeClass != .compact {
+                Button {
+                    withAnimation { splitColumnVisibility = .detailOnly }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 17))
+                        .foregroundStyle(VoicelyTheme.accent)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, -8)
+                .accessibilityLabel("Hide Sidebar")
             }
-            .buttonStyle(.plain)
-            .padding(.trailing, -8)
-            .accessibilityLabel("Hide Sidebar")
         }
+        .modifier(WindowControlsClearance())
         .overlay {
             if cloudManager.isCloudEnabled {
                 SyncStatusView(showsCompactLabel: true)
@@ -2030,8 +2034,10 @@ struct VoiceNoteDetailView: View {
     private static let playerCardPadding: CGFloat = 16
     private static let pinnedPlayerHeight: CGFloat = 86
 
+    /// The iPhone page, also used in a narrow iPad window: there the split view
+    /// collapses into a stack, and the page needs the system bar's back button.
     private var usesCompactDetailLayout: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone && horizontalSizeClass == .compact
+        horizontalSizeClass == .compact
     }
 
     /// Caps the detail content width only on Mac (Catalyst). On a very wide
@@ -2816,6 +2822,7 @@ struct VoiceNoteDetailView: View {
 
                 wideMoreMenu
             }
+            .modifier(WindowControlsClearance())
             .padding(.horizontal, Self.wideSidePadding)
         }
         .frame(height: 60)
@@ -4378,6 +4385,22 @@ private struct TopScrollEdgeEffectHidden: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// Moves a custom top bar clear of the close, minimize and resize buttons that
+/// iPadOS 26 and later lay over the top leading corner of a windowed app.
+private struct WindowControlsClearance: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content
+        #else
+        if #available(iOS 26.0, *) {
+            content.containerCornerOffset(.leading, sizeToFit: true)
+        } else {
+            content
+        }
+        #endif
     }
 }
 

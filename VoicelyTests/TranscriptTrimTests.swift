@@ -151,6 +151,31 @@ struct TranscriptTrimTests {
         #expect(cuts.first == TranscriptTrimCut(keptSpans: 1, time: 10.4))
     }
 
+    @Test func aTappedSentenceKeepsAWordThatRunsIntoItsSlice() {
+        var timed = spans
+        timed[0].wordTimings = [TranscriptWordTiming(offset: 0, length: 3, start: 9, end: 10.4)]
+        let map = TrimAlignment(text: text, spans: timed, speakers: nil, duration: 60)
+        #expect(map.cut(beforeTextAt: 4) == TranscriptTrimCut(keptSpans: 1, time: 10.4))
+        #expect(map.cut(beforeTextAt: 0).time == 9)
+        #expect(map.cut(beforeTextAt: 8) == TranscriptTrimCut(keptSpans: 2, time: 20))
+    }
+
+    @Test func aCutPlacedBeforeTheScanEndsFollowsTheQuietTail() {
+        let speech = "First one here. Second one here. Third one here."
+        let whole = [TranscriptSpan(length: speech.utf16.count, start: 0, end: 28)]
+        let before = TrimAlignment(text: speech, spans: whole, speakers: nil, duration: 28)
+        var after = before
+        after.refineEnd(levels: Array(repeating: -20, count: 12) + Array(repeating: -80, count: 16), lastKnownStart: 0)
+        let second = TranscriptTimeline.units(text: speech, spans: whole)[1].range.location
+        let tapped = before.cut(beforeTextAt: second)
+        #expect(after.updated(tapped, sentence: second, from: before) == after.cut(beforeTextAt: second))
+        #expect(after.updated(before.lastWords, sentence: nil, from: before) == after.lastWords)
+        // Adjusted by hand: the time stays, the text is what was said by then.
+        let adjusted = after.updated(before.cut(at: 10), sentence: nil, from: before)
+        #expect(adjusted == after.cut(at: 10))
+        #expect(adjusted.time == 10)
+    }
+
     // MARK: Text
 
     @Test func keepsTheTextBeforeTheCutWithoutItsJoiningLineBreak() throws {

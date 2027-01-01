@@ -139,6 +139,11 @@ struct VoiceNoteRow: View {
         note.transcriptionOutcome == .failed && !hasVisibleTranscript
     }
 
+    /// Failed, but with text: the row would otherwise look finished.
+    private var mayBeIncomplete: Bool {
+        note.transcriptionOutcome == .failed && hasVisibleTranscript
+    }
+
     private var cardBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -285,6 +290,13 @@ struct VoiceNoteRow: View {
                     .foregroundStyle(VoicelyTheme.textSecondary)
                 if isFailed {
                     // The excerpt line says it failed.
+                } else if mayBeIncomplete {
+                    Text(verbatim: "·")
+                        .font(.system(size: 12))
+                        .foregroundStyle(VoicelyTheme.textSecondary)
+                    Text("May be incomplete")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(VoicelyTheme.warningText)
                 } else if note.transcriptionOutcome == .noSpeech {
                     Text(verbatim: "·")
                         .font(.system(size: 12))
@@ -300,7 +312,9 @@ struct VoiceNoteRow: View {
                         .font(.system(size: 12))
                         .foregroundStyle(VoicelyTheme.textSecondary)
                 }
-                folderMetadata(12)
+                if !mayBeIncomplete {
+                    folderMetadata(12)
+                }
             }
         }
         .lineLimit(1)
@@ -520,13 +534,19 @@ struct VoiceNoteRow: View {
                         .foregroundStyle(VoicelyTheme.record)
                     Text("Transcription Failed")
                         .foregroundStyle(VoicelyTheme.record)
+                } else if mayBeIncomplete {
+                    Text(verbatim: "·")
+                        .foregroundStyle(VoicelyTheme.textSecondary)
+                    Text("May be incomplete")
+                        .foregroundStyle(VoicelyTheme.warningText)
+                        .fontWeight(.medium)
                 } else if note.transcriptionOutcome == .noSpeech {
                     Text(verbatim: "·")
                         .foregroundStyle(VoicelyTheme.textSecondary)
                     Text("No speech")
                         .foregroundStyle(VoicelyTheme.textSecondary)
                 }
-                if !isFailed {
+                if !isFailed && !mayBeIncomplete {
                     folderMetadata(13)
                 }
             }

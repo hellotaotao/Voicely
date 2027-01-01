@@ -10,6 +10,9 @@ struct TrimAlignment: Sendable {
     /// Where each word, speaker unit or sentence starts, in the text and in
     /// the audio, closed by the end of the text. A tapped sentence is cut here.
     private var starts: [(offset: Int, time: Double)] = []
+    /// How far the audio of the timed words up to each offset runs. A word can
+    /// run past its slice's end, into the slice the next sentence starts.
+    private var wordEnds: [(offset: Int, end: Double)] = []
     private let text: String
     private let spanLengths: [Int]
     let suggestions: [TranscriptTrimCut]
@@ -48,6 +51,7 @@ struct TrimAlignment: Sendable {
             if !words.isEmpty {
                 for word in words {
                     units.append((word.range.location, word.start, word.end))
+                    wordEnds.append((offset + word.range.location, max(wordEnds.last?.end ?? 0, word.end)))
                 }
             } else if cursor > firstLabel && labels[firstLabel].offset == offset {
                 for label in labels[firstLabel..<cursor] {
@@ -126,7 +130,9 @@ struct TrimAlignment: Sendable {
         var location = max(0, offset)
         while location < source.length, isBlank(source, location..<(location + 1), in: .whitespacesAndNewlines) { location += 1 }
         guard location < source.length else { return lastWords }
-        let time = min(duration, max(0, startTime(at: location, in: source)))
+        // Never cut off the end of a word that stays before the cut.
+        let spoken = wordEnds.last { $0.offset < location }?.end ?? 0
+        let time = min(duration, max(0, spoken, startTime(at: location, in: source)))
         var spanStart = 0
         for (index, length) in spanLengths.enumerated() {
             if location < spanStart + length {
@@ -139,6 +145,13 @@ struct TrimAlignment: Sendable {
             spanStart += length
         }
         return lastWords
+    }
+
+    /// The same choice once the quiet tail is known. `sentence` is the tapped
+    /// sentence; a cut adjusted by hand keeps its time and only its text moves.
+    func updated(_ cut: TranscriptTrimCut, sentence: Int?, from previous: TrimAlignment) -> TranscriptTrimCut {
+        if let sentence { return self.cut(beforeTextAt: sentence) }
+        return cut == previous.lastWords ? lastWords : self.cut(at: cut.time)
     }
 
     private func startTime(at location: Int, in source: NSString) -> TimeInterval {

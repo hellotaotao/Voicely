@@ -34,6 +34,8 @@ struct ContentView: View {
     @State private var inboundAudioImportError: String?
     @State private var shouldShowFirstLaunchOnboarding = FirstLaunchOnboarding.shouldPresent()
     @State private var compactNavigationPath: [UUID] = []
+    /// The recording bar grows with the language, timer and microphone rows.
+    @State private var compactRecordingBarHeight: CGFloat = 0
     #if DEBUG
     @MainActor private static var demoLaunchApplied = false
     #endif
@@ -350,6 +352,7 @@ struct ContentView: View {
             // disappears, so a new recording can only be started from the list.
             if compactNavigationPath.isEmpty || audioService.isRecording {
                 recordingControlsBar()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { compactRecordingBarHeight = $0 }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
                     .ignoresSafeArea(.container, edges: .bottom)
@@ -935,7 +938,7 @@ struct ContentView: View {
     }
 
     private var compactRecordingOverlayInset: CGFloat {
-        recordingSession.stopSchedule == nil ? 108 : 148
+        max(recordingSession.stopSchedule == nil ? 108 : 148, compactRecordingBarHeight + 28)
     }
 
     private func syncInitialSelection() {
@@ -2371,6 +2374,9 @@ struct VoiceNoteDetailView: View {
             trimAlignment = cached.alignment
             return
         }
+        // Until the scan ends a cut can still move, so none can be confirmed.
+        isFindingTrimSuggestions = true
+        defer { if !Task.isCancelled { isFindingTrimSuggestions = false } }
         let text = input.transcript.text
         let speakers = note.speakerTranscript
         let duration = input.duration
@@ -2383,8 +2389,6 @@ struct VoiceNoteDetailView: View {
         let cuts = alignment.suggestions
         let lastKnownStart = max(spans.last?.start ?? 0, speakers?.units.compactMap(\.start).last ?? 0,
                                  spans.last?.wordTimings?.map(\.end).max() ?? 0)
-        isFindingTrimSuggestions = true
-        defer { if !Task.isCancelled { isFindingTrimSuggestions = false } }
         guard let url = await CloudStorageManager.shared.prepareFileForReading(at: input.transcript.audioPath),
               !Task.isCancelled else { return }
         let scan = Task.detached(priority: .utility) {
@@ -2401,15 +2405,11 @@ struct VoiceNoteDetailView: View {
         guard !Task.isCancelled, trimSuggestionInput == input, let result else { return }
         trimAlignment = result.1
         trimSuggestions = (input, result.0, result.1)
-        // A tap on the end shortcut can beat the scan. Replace only the
-        // uncuttable file-end placeholder, never a user's adjusted position.
-        if trimCut == alignment.lastWords, alignment.lastWords.time == duration,
-           result.1.lastWords != alignment.lastWords, audioPlayer.previewCut == nil {
-            selectCut(result.1.lastWords)
-        } else if let sentence = trimSentence, audioPlayer.previewCut == nil {
-            // The same goes for a tapped sentence the quiet tail has moved.
-            let cut = result.1.cut(beforeTextAt: sentence)
-            if cut != trimCut { selectCut(cut, sentence: sentence) }
+        // A cut can be placed before the scan ends. Move it to where the quiet
+        // tail puts it, even during a preview: that plays the wrong position.
+        if let current = trimCut {
+            let cut = result.1.updated(current, sentence: trimSentence, from: alignment)
+            if cut != current { selectCut(cut, sentence: trimSentence) }
         }
         if trimCut == nil { trimJump += 1 }
     }
@@ -2421,7 +2421,7 @@ struct VoiceNoteDetailView: View {
     }
 
     private func performTrim(_ line: TranscriptCutLine, action: AudioTrimmer.Action) {
-        guard canTrim, !isTrimming, cutLines.contains(line), line.canPerform(action, duration: trimDuration) else { return }
+        guard canTrim, !isTrimming, !isFindingTrimSuggestions, cutLines.contains(line), line.canPerform(action, duration: trimDuration) else { return }
         let trimmedNote = note
         trimmingNoteIDs.insert(trimmedNote.id)
         trimHover = nil
@@ -2646,6 +2646,11 @@ struct VoiceNoteDetailView: View {
             if isChoosingTrim {
                 trimControls
                     .padding(.bottom, audioService.isRecording ? recordingBottomClearance : 0)
+            } else if floatingBarClearance > 0 {
+                // Lets the end of the transcript scroll clear of the recording bar.
+                Color.clear
+                    .frame(height: floatingBarClearance)
+                    .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .top) {
@@ -2655,22 +2660,32 @@ struct VoiceNoteDetailView: View {
         }
         .overlay(alignment: .bottom) {
             if !isChoosingTrim, !searchQuery.isEmpty, !searchMatches.isEmpty || titleMatchesSearch {
-                SearchMatchBar(
-                    current: currentSearchMatch,
-                    count: searchMatches.count,
-                    isCapped: searchMatches.count >= NoteSearch.matchLimit,
-                    onStep: stepSearchMatch(by:)
-                )
-                .padding(.bottom, 12)
+                GeometryReader { geometry in
+                    SearchMatchBar(
+                        current: currentSearchMatch,
+                        count: searchMatches.count,
+                        isCapped: searchMatches.count >= NoteSearch.matchLimit,
+                        onStep: stepSearchMatch(by:)
+                    )
+                    // The recording bar is anchored to the screen edge rather than the safe area.
+                    .padding(.bottom, 12 + max(0, floatingBarClearance - geometry.safeAreaInsets.bottom))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
             }
         }
+    }
+
+    /// The recording bar floats over another recording opened on iPhone.
+    private var floatingBarClearance: CGFloat {
+        usesCompactRecordingNavigation && audioService.isRecording ? recordingBottomClearance : 0
     }
 
     @ViewBuilder
     private var trimControls: some View {
         if let alignment = trimAlignment, let cut = trimCut, let line = cutLines.first, line.cut == cut {
             TrimPanel(
-                line: line, path: note.audioFilePath, duration: trimDuration, player: audioPlayer,
+                line: line, path: note.audioFilePath, duration: trimDuration,
+                isAnalyzing: isFindingTrimSuggestions, player: audioPlayer,
                 adjust: { selectCut(alignment.cut(at: $0)) }, cancel: endChoosingTrim,
                 hover: { hoverCut(line, action: $0, entered: $1) },
                 commit: { performTrim(line, action: $0) }

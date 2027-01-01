@@ -37,6 +37,8 @@ struct TrimPanel: View {
     let line: TranscriptCutLine
     let path: String
     let duration: Double
+    /// The cut can still move while the audio is being checked for a quiet tail.
+    let isAnalyzing: Bool
     @ObservedObject var player: AudioPlayerService
     let adjust: (Double) -> Void
     let cancel: () -> Void
@@ -54,7 +56,11 @@ struct TrimPanel: View {
             HStack {
                 Text("Adjust Cut").font(.headline)
                 Spacer()
-                if line.isBusy { ProgressView() }
+                if line.isBusy {
+                    ProgressView()
+                } else if isAnalyzing {
+                    ProgressView().accessibilityLabel("Looking for suggested cuts…")
+                }
                 Button("Cancel", action: cancel)
                     .frame(minWidth: 44, minHeight: 44)
             }
@@ -179,7 +185,7 @@ struct TrimPanel: View {
     }
 
     private func row(_ action: AudioTrimmer.Action, icon: String, duration: String?, id: String) -> some View {
-        let allowed = drag == nil && line.canPerform(action, duration: self.duration)
+        let allowed = drag == nil && !isAnalyzing && line.canPerform(action, duration: self.duration)
         return Button {
             player.pause()
             pending = action

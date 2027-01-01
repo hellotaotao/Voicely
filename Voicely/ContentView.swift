@@ -311,7 +311,7 @@ struct ContentView: View {
 
             Divider()
 
-            detailPane
+            detailPane(hasNavigationBar: false)
         }
     }
 
@@ -384,7 +384,7 @@ struct ContentView: View {
                     await setupServices()
                 }
         } detail: {
-            detailPane
+            detailPane(hasNavigationBar: true)
         }
         .onAppear(perform: hideWindowTitle)
     }
@@ -893,10 +893,10 @@ struct ContentView: View {
         }
     }
 
-    private var detailPane: some View {
+    private func detailPane(hasNavigationBar: Bool) -> some View {
         Group {
             if let selectedNote = selectedNote {
-                detailView(selectedNote)
+                detailView(selectedNote, hasNavigationBar: hasNavigationBar)
             } else {
                 DetailPlaceholderView()
             }
@@ -905,7 +905,9 @@ struct ContentView: View {
         .background(VoicelyTheme.groupedBackground)
     }
 
-    private func detailView(_ note: VoiceNote, usesCompactRecordingNavigation: Bool = false) -> some View {
+    private func detailView(
+        _ note: VoiceNote, usesCompactRecordingNavigation: Bool = false, hasNavigationBar: Bool = true
+    ) -> some View {
         VoiceNoteDetailView(
             note: note,
             audioService: audioService,
@@ -916,6 +918,7 @@ struct ContentView: View {
             searchQuery: NoteSearch.query(searchText),
             recordingBottomClearance: usesCompactRecordingNavigation ? compactRecordingOverlayInset : 20,
             usesCompactRecordingNavigation: usesCompactRecordingNavigation,
+            hasNavigationBar: hasNavigationBar,
             folderName: folders.folder(forSlot: note.folderSlot)?.name,
             moveToFolderMenu: AnyView(moveToFolderMenu(for: note)),
             onDelete: { deleteNote(note) },
@@ -1889,6 +1892,9 @@ struct VoiceNoteDetailView: View {
     var searchQuery = ""
     var recordingBottomClearance: CGFloat = 108
     var usesCompactRecordingNavigation = false
+    /// False beside the list on a sideways iPhone, where the page sits outside
+    /// any navigation stack and has no bar to hold its buttons.
+    var hasNavigationBar = true
     /// The wide layout's folder tag and "More" menu actions, which belong to the library.
     var folderName: String? = nil
     var moveToFolderMenu: AnyView? = nil
@@ -3174,6 +3180,26 @@ struct VoiceNoteDetailView: View {
         .accessibilityLabel(label)
     }
 
+    private var showsCompactTranscriptActions: Bool {
+        usesCompactDetailLayout && !isRecordingInProgress && !note.transcription.isEmpty
+    }
+
+    @ViewBuilder
+    private var compactTranscriptActions: some View {
+        Button(action: copyTranscription) {
+            Label("Copy Transcript", systemImage: copyConfirmVisible ? "checkmark" : "doc.on.doc")
+                .frame(minWidth: hasNavigationBar ? nil : 44, minHeight: hasNavigationBar ? nil : 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(AccessibilityIdentifiers.Detail.copyTranscriptionButton)
+        Button(action: shareTranscription) {
+            Label("Share Transcript", systemImage: "square.and.arrow.up")
+                .frame(minWidth: hasNavigationBar ? nil : 44, minHeight: hasNavigationBar ? nil : 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(AccessibilityIdentifiers.Detail.shareTranscriptionButton)
+    }
+
     private var detailPage: some View {
         detailBodyContent
         .background(VoicelyTheme.groupedBackground)
@@ -3181,16 +3207,9 @@ struct VoiceNoteDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(hidesNavigationBar ? .hidden : .automatic, for: .navigationBar)
         .toolbar {
-            if usesCompactDetailLayout && !isRecordingInProgress && !note.transcription.isEmpty {
+            if showsCompactTranscriptActions {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button(action: copyTranscription) {
-                        Label("Copy Transcript", systemImage: copyConfirmVisible ? "checkmark" : "doc.on.doc")
-                    }
-                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.copyTranscriptionButton)
-                    Button(action: shareTranscription) {
-                        Label("Share Transcript", systemImage: "square.and.arrow.up")
-                    }
-                    .accessibilityIdentifier(AccessibilityIdentifiers.Detail.shareTranscriptionButton)
+                    compactTranscriptActions
                 }
             }
         }
@@ -3375,7 +3394,16 @@ struct VoiceNoteDetailView: View {
 
     private var headerBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            editableNoteTitle
+            HStack(spacing: 0) {
+                editableNoteTitle
+                if !hasNavigationBar, showsCompactTranscriptActions {
+                    Spacer(minLength: 8)
+                    compactTranscriptActions
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 18))
+                        .tint(VoicelyTheme.accent)
+                }
+            }
             HStack(spacing: 8) {
                 Text(note.timestamp, format: Date.FormatStyle(date: .abbreviated, time: .shortened))
                     .font(.subheadline)

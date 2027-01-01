@@ -20,6 +20,7 @@ struct ActiveRecordingView<Header: View>: View {
     @ViewBuilder let header: () -> Header
 
     @State private var position = ScrollPosition(edge: .bottom)
+    @State private var following = LiveTranscriptFollowing()
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -62,12 +63,17 @@ struct ActiveRecordingView<Header: View>: View {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.top, for: .alignment)
             .scrollPosition($position)
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                geometry.contentSize.height
-            } action: { previous, height in
+            .onScrollGeometryChange(for: LiveTranscriptFollowing.Geometry.self) { geometry in
+                LiveTranscriptFollowing.Geometry(
+                    contentHeight: geometry.contentSize.height,
+                    viewportSize: geometry.containerSize,
+                    visibleBottom: geometry.visibleRect.maxY
+                )
+            } action: { old, new in
                 // Speaker labels and line wrapping may settle after the text arrives.
                 // Follow the laid-out content rather than an earlier string update.
-                let animate = previous > 0 && height > previous && !reduceMotion
+                guard following.update(from: old, to: new) else { return }
+                let animate = old.contentHeight > 0 && new.contentHeight > old.contentHeight && !reduceMotion
                 withAnimation(animate ? .easeOut(duration: 0.2) : nil) {
                     position.scrollTo(edge: .bottom)
                 }

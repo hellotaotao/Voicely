@@ -40,6 +40,8 @@ enum DemoLibrary {
         var speakerNames: [String: String]?
         /// Shows the note as a transcription that failed, keeping any text it has.
         var failed: Bool?
+        /// Shows the note claimed by another device that stopped reporting this many hours ago.
+        var stalledElsewhereHours: Double?
         var sentences: [Sentence]
     }
 
@@ -109,6 +111,11 @@ enum DemoLibrary {
                 if spans != nil, let speakers = speakerTranscript(for: item, audioPath: audioPath) {
                     note.setSpeakerTranscript(speakers)
                 }
+            }
+            if let hours = item.stalledElsewhereHours {
+                let lastSign = Date().addingTimeInterval(-hours * 3600)
+                note.claimTranscription(ownerDeviceID: "demo-other-device", attemptID: "demo-stalled",
+                                        queuedAt: lastSign, leaseExpiresAt: lastSign)
             }
             context.insert(note)
         }

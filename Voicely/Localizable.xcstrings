@@ -18457,6 +18457,122 @@
         }
       }
     },
+    "The other device has not made progress for a while. Tap Take over to transcribe this recording here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das andere Gerät macht seit einer Weile keine Fortschritte. Tippe auf „Übernehmen“, um diese Aufnahme hier zu transkribieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El otro dispositivo lleva un rato sin avanzar. Toca «Hacerse cargo» para transcribir esta grabación aquí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’autre appareil n’avance plus depuis un moment. Touchez « Reprendre la main » pour transcrire cet enregistrement ici."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のデバイスでの処理がしばらく進んでいません。「引き継ぐ」をタップすると、このデバイスで文字起こしします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기에서 한동안 진행이 없습니다. 이 기기에서 전사하려면 ‘이어받기’를 탭하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O outro dispositivo não avança há algum tempo. Toque em “Assumir” para transcrever esta gravação aqui."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一部裝置已有一段時間沒有進展。點「接手」，改在這部裝置上轉寫。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一台设备已经有一段时间没有进展。点“接手”，改在这台设备上转写。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一部裝置已有一段時間沒有進展。點「接手」，改在這部裝置上轉寫。"
+          }
+        }
+      }
+    },
+    "This device takes over and transcribes the whole recording. %@ The current transcript is kept until the new one finishes.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät übernimmt und transkribiert die gesamte Aufnahme. %@ Das aktuelle Transkript bleibt erhalten, bis das neue fertig ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo se hace cargo y transcribe toda la grabación. %@ La transcripción actual se conserva hasta que termine la nueva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet appareil prend la main et transcrit tout l’enregistrement. %@ La transcription actuelle est conservée jusqu’à la fin de la nouvelle."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスが引き継ぎ、録音全体を文字起こしします。%@ 新しい文字起こしが完了するまで、現在のものは保持されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기가 이어받아 녹음 전체를 전사합니다. %@ 새 전사본이 완성될 때까지 현재 전사본은 유지됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este dispositivo assume e transcreve a gravação inteira. %@ A transcrição atual é mantida até a nova terminar."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由這部裝置接手，重新轉寫整段錄音。%@新的文字稿完成之前，會保留現有的文字。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由这台设备接手，重新转写整段录音。%@新的文字稿完成之前，会保留现有的文字。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由這部裝置接手，重新轉寫整段錄音。%@新的逐字稿完成之前，會保留現有的文字。"
+          }
+        }
+      }
+    },
     "Take over": {
       "extractionState": "manual",
       "localizations": {
@@ -20427,6 +20543,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在轉寫音訊…"
+          }
+        }
+      }
+    },
+    "Transcription stopped on another device": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transkription auf einem anderen Gerät unterbrochen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcripción interrumpida en otro dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcription interrompue sur un autre appareil"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のデバイスでの文字起こしが中断"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기에서 전사가 중단됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transcrição interrompida em outro dispositivo"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一部裝置上的轉寫已中斷"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一台设备上的转写已中断"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另一部裝置上的轉寫已中斷"
           }
         }
       }

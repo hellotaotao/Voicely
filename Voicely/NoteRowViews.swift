@@ -11,6 +11,7 @@ struct VoiceNoteRow: View {
     let note: VoiceNote
     let isLocallyTranscribing: Bool
     let isRemoteTranscribing: Bool
+    let isRemoteStalled: Bool
     let isPending: Bool
     let waitReason: TranscriptionWaitReason?
     let localProgress: Float
@@ -112,6 +113,7 @@ struct VoiceNoteRow: View {
         if isRecordingInProgress { return String(localized: "Transcribing what was just said…") }
         if isFinalizingTranscription { return String(localized: "Finalizing transcription…") }
         if isAwaitingTranscription { return queuedExcerptLabel }
+        if isRemoteStalled { return String(localized: "Transcription stopped on another device") }
         if isRemoteTranscribing { return String(localized: "Transcribing on another device.") }
         if note.transcriptionOutcome == .noSpeech { return String(localized: "No speech detected.") }
         if note.transcriptionOutcome == .failed { return String(localized: "Couldn't transcribe. Open to try again.") }

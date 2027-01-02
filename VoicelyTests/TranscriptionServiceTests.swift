@@ -344,6 +344,83 @@ struct TranscriptionServiceTests {
         #expect(note.isTranscribing)
     }
 
+    @Test @MainActor func takeOverIsOfferedForANoteThatAlreadyHasText() async {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let service = makeService(deviceID: "phone", now: now)
+        let note = VoiceNote(title: "Stuck", audioFilePath: "file.m4a")
+        note.duration = 600
+        note.transcription = "Earlier text"
+        note.transcriptionOriginDeviceID = "desktop"
+        note.claimTranscription(
+            ownerDeviceID: "desktop",
+            attemptID: "interrupted",
+            queuedAt: now.addingTimeInterval(-864_000),
+            leaseExpiresAt: now.addingTimeInterval(-863_700)
+        )
+        var textDuringRun: String?
+        service.transcribeImpl = { _, _ in
+            textDuringRun = note.transcription
+            return "Phone result"
+        }
+
+        #expect(service.canTakeOver(note))
+        #expect(service.remoteTranscriptionHasStalled(note))
+        #expect(await service.requestTranscription(for: note, force: true) == false)
+        #expect(await service.requestTranscription(for: note, force: true, takeOver: true) == true)
+        #expect(textDuringRun == "Earlier text")
+        #expect(note.transcription == "Phone result")
+        #expect(note.transcriptionState == .completed)
+        #expect(!service.canTakeOver(note))
+    }
+
+    @Test @MainActor func takeOverWorksOnceTheAudioOfADeadRecordingArrives() async {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let service = makeService(deviceID: "desktop", now: now)
+        service.transcribeImpl = { _, _ in "Desktop result" }
+        let note = VoiceNote(title: "Recording", audioFilePath: "file.m4a")
+        note.timestamp = now.addingTimeInterval(-7200)
+        note.transcriptionOriginDeviceID = "phone"
+        note.claimTranscription(
+            ownerDeviceID: "phone",
+            attemptID: "live",
+            queuedAt: now.addingTimeInterval(-7200),
+            leaseExpiresAt: now.addingTimeInterval(-6900)
+        )
+        note.isTranscribing = true
+
+        #expect(!service.canTakeOver(note))
+        #expect(!service.remoteTranscriptionHasStalled(note))
+        service.audioHasArrived = { $0 == "file.m4a" }
+        #expect(service.canTakeOver(note))
+        #expect(await service.requestTranscription(for: note, takeOver: true) == true)
+        #expect(note.transcription == "Desktop result")
+    }
+
+    @Test @MainActor func remoteClaimOnlyCountsAsStalledLongAfterItsLastSign() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let service = makeService(deviceID: "desktop", now: now)
+        let note = VoiceNote(title: "Remote", audioFilePath: "file.m4a")
+        note.duration = 7200
+        note.timestamp = now.addingTimeInterval(-7260)
+        func claim(lease: TimeInterval, owner: String = "phone") {
+            note.claimTranscription(ownerDeviceID: owner, attemptID: "a", queuedAt: note.timestamp,
+                                    leaseExpiresAt: now.addingTimeInterval(lease))
+        }
+
+        claim(lease: 240)
+        #expect(!service.remoteTranscriptionHasStalled(note))
+        claim(lease: -600)
+        #expect(!service.remoteTranscriptionHasStalled(note))
+        claim(lease: -6900)
+        #expect(service.remoteTranscriptionHasStalled(note))
+        // A two-hour recording that stopped a minute ago is still being finalized.
+        note.isTranscribing = true
+        #expect(!service.remoteTranscriptionHasStalled(note))
+        note.isTranscribing = false
+        claim(lease: -6900, owner: "desktop")
+        #expect(!service.remoteTranscriptionHasStalled(note))
+    }
+
     @Test @MainActor func takeOverWorksForANoteLeftMidFinalizationElsewhere() async {
         let now = Date(timeIntervalSince1970: 10_000)
         let service = makeService(deviceID: "desktop", now: now)

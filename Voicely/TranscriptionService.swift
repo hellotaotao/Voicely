@@ -516,6 +516,14 @@ class TranscriptionService: ObservableObject {
         guard !AppRuntime.isRunningTests else { return false }
         return CloudStorageManager.shared.audioIsAbsentFromDevice(at: path)
     }
+    /// This device has the note's audio, or iCloud's placeholder for it. Recording
+    /// exports that file only at stop, so it also shows the recording has ended.
+    var audioHasArrived: @MainActor (String) -> Bool = { path in
+        guard !AppRuntime.isRunningTests else { return false }
+        let storage = CloudStorageManager.shared
+        guard let url = storage.getFileURL(for: path) else { return false }
+        return !storage.isAudioFileMissing(at: url)
+    }
     /// Whether the voice detector is sure the file holds no speech, checked
     /// before Qwen3-ASR loads for it. Files not on this device count as
     /// not silent. Tests replace it.
@@ -535,6 +543,9 @@ class TranscriptionService: ObservableObject {
     var waitingRecheckInterval: TimeInterval = 30
     var audioAvailabilityRetryWindow: TimeInterval = 5 * 60
     var leaseDuration: TimeInterval = 5 * 60
+    /// How long past its lease another device's claim is still shown as running.
+    /// Generous, since iCloud can deliver a renewed lease late.
+    var remoteStallInterval: TimeInterval = 60 * 60
     var heartbeatInterval: TimeInterval = 60
 
     /// Shared with the import path (ContentView) so the in-flight guard and
@@ -1134,8 +1145,27 @@ class TranscriptionService: ObservableObject {
 
     /// Another device is still recording the note (stop sets the duration). A note
     /// left mid-finalization keeps `isTranscribing` but has its duration and audio.
+    /// Audio without a duration means that device died between writing the two.
     func isStillRecordingElsewhere(_ note: VoiceNote) -> Bool {
         isTranscribingOnAnotherDevice(note) && note.isTranscribing && note.duration <= 0
+            && !audioHasArrived(note.audioFilePath)
+    }
+
+    /// The user may move the note to this device, whether or not it has text.
+    func canTakeOver(_ note: VoiceNote) -> Bool {
+        isTranscribingOnAnotherDevice(note) && !isStillRecordingElsewhere(note)
+    }
+
+    /// The other device has shown no progress for so long that it has most likely
+    /// stopped. Only changes what the note says; taking over stays the user's choice.
+    func remoteTranscriptionHasStalled(_ note: VoiceNote) -> Bool {
+        guard canTakeOver(note) else { return false }
+        var lastSign = note.transcriptionLeaseExpiresAt ?? .distantPast
+        // Recording does not renew the lease, so finalizing counts from the stop.
+        if note.isTranscribing {
+            lastSign = max(lastSign, note.timestamp.addingTimeInterval(max(0, note.duration)))
+        }
+        return nowProvider().timeIntervalSince(lastSign) > remoteStallInterval
     }
 
     /// The user handed this device's recording to another device, which holds it

@@ -860,6 +860,7 @@ struct ContentView: View {
             note: note,
             isLocallyTranscribing: transcriptionService.isLocallyTranscribing(note),
             isRemoteTranscribing: transcriptionService.isTranscribingOnAnotherDevice(note),
+            isRemoteStalled: transcriptionService.remoteTranscriptionHasStalled(note),
             isPending: transcriptionService.shouldShowPendingState(note) || transcriptionService.isQueuedForLocalTranscription(note),
             waitReason: transcriptionService.waitReason(for: note),
             localProgress: transcriptionService.localProgress(for: note),
@@ -2013,10 +2014,19 @@ struct VoiceNoteDetailView: View {
         isLocallyTranscribing || isLiveUpdatingTranscript || isRecordingInProgress || isFinalizingTranscription
     }
 
-    /// Another device holds the note and nothing has come of it yet. Not offered
-    /// while that device is still recording: the audio does not exist yet.
+    /// Another device holds the note, with or without text. Not offered while
+    /// that device is still recording: the audio does not exist yet.
     private var shouldShowTakeOverAction: Bool {
-        note.transcription.isEmpty && isRemoteTranscribing && !transcriptionService.isStillRecordingElsewhere(note)
+        transcriptionService.canTakeOver(note)
+    }
+
+    /// Text that is already there is only replaced after the user confirms.
+    private func takeOverTranscription() {
+        if note.transcription.isEmpty {
+            requestTranscription(takeOver: true)
+        } else {
+            showingRetranscribeConfirmation = true
+        }
     }
 
     private var shouldShowPendingState: Bool {
@@ -2106,6 +2116,9 @@ struct VoiceNoteDetailView: View {
 
     private var retranscribeConfirmationMessage: String {
         let engines = SpeechLanguageCopy.description(for: retranscribeLanguage.key)
+        if isRemoteTranscribing {
+            return String(localized: "This device takes over and transcribes the whole recording. \(engines) The current transcript is kept until the new one finishes.")
+        }
         return String(localized: "\(engines) The new text replaces the current transcript, and speakers are labeled when more than one is heard.")
     }
 
@@ -3048,7 +3061,7 @@ struct VoiceNoteDetailView: View {
             || (isRemoteTranscribing && !shouldShowTakeOverAction)
         if shouldShowTakeOverAction {
             Button {
-                requestTranscription(takeOver: true)
+                takeOverTranscription()
             } label: {
                 Label("Take over", systemImage: "arrow.triangle.branch")
             }
@@ -3436,13 +3449,13 @@ struct VoiceNoteDetailView: View {
         ) {
             let language = retranscribeLanguage
             Button(Self.retranscribeButtonTitle(languageKey: language.key)) {
-                requestTranscription(force: true, language: language)
+                requestTranscription(force: true, takeOver: isRemoteTranscribing, language: language)
             }
             // English & European that was the wrong choice only makes it worse on a rerun;
             // Auto Detect also hands English passages to Parakeet, so it is the way out.
             if language.key == "english" {
                 Button(Self.retranscribeButtonTitle(languageKey: "auto")) {
-                    requestTranscription(force: true, language: .init(key: "auto", source: .userChoice))
+                    requestTranscription(force: true, takeOver: isRemoteTranscribing, language: .init(key: "auto", source: .userChoice))
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -3920,7 +3933,7 @@ struct VoiceNoteDetailView: View {
         HStack(spacing: 6) {
             if shouldShowTakeOverAction {
                 retranscribeActionButton(title: "Take over", systemImage: "arrow.triangle.branch") {
-                    requestTranscription(takeOver: true)
+                    takeOverTranscription()
                 }
             } else if note.transcription.isEmpty {
                 if !shouldShowPrimaryTranscribeActionInBody && !isTranscribingHere {
@@ -4135,10 +4148,17 @@ struct VoiceNoteDetailView: View {
             queuedTranscriptionSection(fallback: Text("This note is waiting in the transcription queue and will show progress once this device starts transcribing it."))
         } else if isRemoteTranscribing {
             VStack(alignment: .leading, spacing: 10) {
-                PillBadge(text: String(localized: "Transcribing on another device"), systemImage: "laptopcomputer.and.iphone", variant: .info)
-                Text("This recording is currently being transcribed elsewhere. The transcript will appear here after sync finishes.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                if transcriptionService.remoteTranscriptionHasStalled(note) {
+                    PillBadge(text: String(localized: "Transcription stopped on another device"), systemImage: "exclamationmark.triangle", variant: .warning)
+                    Text("The other device has not made progress for a while. Tap Take over to transcribe this recording here.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    PillBadge(text: String(localized: "Transcribing on another device"), systemImage: "laptopcomputer.and.iphone", variant: .info)
+                    Text("This recording is currently being transcribed elsewhere. The transcript will appear here after sync finishes.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
         } else if shouldShowPendingState {
             queuedTranscriptionSection(fallback: Text("This recording is waiting for transcription to start."))
